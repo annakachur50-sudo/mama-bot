@@ -46,7 +46,7 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
     def test_kids_timeout_is_explicit_and_logs_only_safe_metadata(self):
         source, node = self.function_source("generate_kids_activity_with_timeout")
         self.assertIn("asyncio.wait_for", source)
-        self.assertIn("timeout_seconds: float = 75", source)
+        self.assertIn("timeout_seconds: float = 105", source)
         self.assertIn("Kids Gemini generation timed out", source)
         self.assertIn("elapsed_ms=%s", source)
         self.assertNotIn("attempt_prompt", source)
@@ -57,11 +57,11 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
             "GEMINI_CONNECT_TIMEOUT_SECONDS = 20.0",
             "GEMINI_READ_TIMEOUT_SECONDS = 35.0",
             "GEMINI_REQUEST_TIMEOUT_MS = 35000",
-            "GEMINI_TOTAL_TIMEOUT_SECONDS = 75.0",
+            "GEMINI_TOTAL_TIMEOUT_SECONDS = 105.0",
             "PAID_GEMINI_CONNECT_TIMEOUT_SECONDS = 20.0",
             "PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0",
             "PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000",
-            "PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0",
+            "PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 220.0",
             "types.HttpRetryOptions(attempts=1)",
             'httpx_client=_GeminiTimeoutSyncClient(retry_scope="chat")',
             'httpx_async_client=_GeminiTimeoutAsyncClient(retry_scope="chat/kids")',
