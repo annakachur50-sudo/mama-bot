@@ -29,6 +29,7 @@ class CareSourceSyntaxTests(unittest.TestCase):
         self.assertIn('exception_type=%s http_status=%s', source)
         self.assertNotIn('logger.exception("Care vision error:', source)
         self.assertNotIn('logger.exception("Care generation error:', source)
+        self.assertNotIn("logger.exception(", source)
         self.assertIn("timeout=160", source)
 
     def test_care_inline_step_messages_are_deleted_on_transitions(self):
@@ -347,10 +348,6 @@ class CarePhotoFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('callback_data="care:open"', main)
         self.assertIn("async def open_care_from_menu", care)
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CareSafeLoggingRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_care_failure_logs_only_safe_metadata(self):
         secret_details = "PROMPT_SECRET API_KEY_SECRET USER_SECRET"
@@ -377,3 +374,24 @@ class CareSafeLoggingRuntimeTests(unittest.IsolatedAsyncioTestCase):
         for forbidden in (secret_details, "PRIVATE_PROMPT_TEXT", "PROMPT_SECRET", "API_KEY_SECRET", "USER_SECRET"):
             self.assertNotIn(forbidden, joined)
         self.assertNotIn("Traceback", joined)
+
+    async def test_care_request_cancellation_is_propagated(self):
+        fake_client = SimpleNamespace(
+            models=SimpleNamespace(generate_content=Mock(return_value=None))
+        )
+        status = SimpleNamespace(edit_text=AsyncMock(), delete=AsyncMock())
+        message = SimpleNamespace(answer=AsyncMock(return_value=status))
+
+        with patch.object(handlers_care, "_client", fake_client), \
+             patch("handlers_care.asyncio.to_thread", new=AsyncMock(return_value=None)), \
+             patch("handlers_care.asyncio.wait_for", new=AsyncMock(side_effect=asyncio.CancelledError)):
+            with self.assertRaises(asyncio.CancelledError):
+                await send_care_result(
+                    message, "order-test", 123, "PRIVATE_PROMPT_TEXT"
+                )
+
+
+
+
+if __name__ == "__main__":
+    unittest.main()

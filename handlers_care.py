@@ -641,6 +641,7 @@ async def choose_care_mode(callback: CallbackQuery, state: FSMContext) -> None:
     if mode == "photo":
         # Do all consent reads/writes before deleting the visible menu. If storage
         # is temporarily unavailable, the user can retry instead of being stranded.
+        consent_started_at = time.monotonic()
         try:
             has_consent = await asyncio.to_thread(has_care_photo_consent_sync, user_id)
             if has_consent:
@@ -649,8 +650,12 @@ async def choose_care_mode(callback: CallbackQuery, state: FSMContext) -> None:
                 )
                 if not consent_recorded:
                     raise RuntimeError("Could not carry photo consent to the current order")
-        except Exception:
-            logger.exception("Could not prepare care photo consent for order %s", order_id)
+        except Exception as error:
+            logger.warning(
+                "Care photo consent preparation failed: elapsed_ms=%d exception_type=%s",
+                int((time.monotonic() - consent_started_at) * 1000),
+                type(error).__name__,
+            )
             await callback.message.answer(
                 "Не получилось подготовить шаг с фотографией. Ничего не потерялось — "
                 "нажми «Подобрать по фото» ещё раз чуть позже 🌿"
@@ -917,6 +922,7 @@ async def _analyze_care_photo_file(message: Message, state: FSMContext, order_id
     """Download a Telegram photo in memory; cache only after successful analysis."""
     image_bytes = None
     buffer = io.BytesIO()
+    photo_started_at = time.monotonic()
     try:
         await _bot.send_chat_action(chat_id=message.chat.id, action="typing")
         file_info = await _bot.get_file(file_id)
@@ -945,7 +951,13 @@ async def _analyze_care_photo_file(message: Message, state: FSMContext, order_id
     except asyncio.CancelledError:
         raise
     except Exception as error:
-        logger.exception("Care photo processing error: %s", error)
+        error_response = getattr(error, "response", None)
+        logger.warning(
+            "Care photo processing failed: elapsed_ms=%d exception_type=%s http_status=%s",
+            int((time.monotonic() - photo_started_at) * 1000),
+            type(error).__name__,
+            getattr(error_response, "status_code", None),
+        )
         await message.answer(
             "Не получилось обработать фото. Оплата сохранена — попробуй повторить позже, повторно платить не нужно 🌸",
             reply_markup=care_result_keyboard(order_id),

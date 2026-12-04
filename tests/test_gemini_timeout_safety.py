@@ -136,10 +136,6 @@ class AsyncCancellationBehaviorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(cancelled.is_set())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
@@ -175,8 +171,8 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
         paid_request = paid_sync.build_request("GET", "https://example.test")
         self.assertEqual(short_request.extensions["timeout"], {"connect": 7.0, "read": 35.0, "write": 10.0, "pool": 5.0})
         self.assertEqual(paid_request.extensions["timeout"], {"connect": 15.0, "read": 150.0, "write": 30.0, "pool": 10.0})
-        await short_sync.aclose()
-        await paid_sync.aclose()
+        short_sync.close()
+        paid_sync.close()
 
         async def handler(request):
             return httpx.Response(200)
@@ -191,6 +187,14 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
         client = self.namespace["_GeminiTimeoutSyncClient"](transport=httpx.MockTransport(timeout_handler))
         with self.assertRaises(httpx.ReadTimeout):
             client.get("https://example.test")
+        await client.aclose()
+
+    async def test_async_mocked_network_timeout_is_propagated_without_real_api_call(self):
+        async def timeout_handler(request):
+            raise httpx.ReadTimeout("simulated async network timeout")
+        client = self.namespace["_GeminiTimeoutAsyncClient"](transport=httpx.MockTransport(timeout_handler))
+        with self.assertRaises(httpx.ReadTimeout):
+            await client.get("https://example.test")
         await client.aclose()
 
     async def test_async_request_cancellation_reaches_mock_transport(self):
@@ -209,3 +213,7 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertTrue(cancelled.is_set())
         await client.aclose()
+
+
+if __name__ == "__main__":
+    unittest.main()
