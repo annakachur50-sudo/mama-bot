@@ -62,6 +62,8 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
             "PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0",
             "PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000",
             "PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 185.0",
+            "GEMINI_CONNECT_MAX_ATTEMPTS = 5",
+            "GEMINI_CONNECT_RETRY_DELAYS_SECONDS = (0.5, 1.0, 2.0, 2.0)",
             "types.HttpRetryOptions(attempts=1)",
             'httpx_client=_GeminiTimeoutSyncClient(retry_scope="chat")',
             'httpx_async_client=_GeminiTimeoutAsyncClient(retry_scope="chat/kids")',
@@ -181,7 +183,7 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200)
         short_async = self.namespace["_GeminiTimeoutAsyncClient"](transport=httpx.MockTransport(handler))
         async_request = short_async.build_request("GET", "https://example.test")
-        self.assertEqual(async_request.extensions["timeout"], {"connect": 20.0, "read": 35.0, "write": 10.0, "pool": 5.0})
+        self.assertEqual(async_request.extensions["timeout"], {"connect": 5.0, "read": 35.0, "write": 10.0, "pool": 5.0})
         await short_async.aclose()
 
     async def test_mocked_network_timeout_is_propagated_without_real_api_call(self):
@@ -232,15 +234,30 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
         attempts = {"count": 0}
         async def handler(request):
             attempts["count"] += 1
-            if attempts["count"] == 1:
+            if attempts["count"] < 5:
                 raise httpx.ConnectError("simulated connect error")
             return httpx.Response(200)
         client = self.namespace["_GeminiTimeoutAsyncClient"](transport=httpx.MockTransport(handler))
         with mock.patch("asyncio.sleep", new=mock.AsyncMock()) as sleep:
             response = await client.get("https://example.test")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(attempts["count"], 2)
-        sleep.assert_awaited_once_with(1.0)
+        self.assertEqual(attempts["count"], 5)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [0.5, 1.0, 2.0, 2.0])
+        await client.aclose()
+
+    async def test_async_client_stops_after_five_connection_failures(self):
+        attempts = {"count": 0}
+
+        async def handler(request):
+            attempts["count"] += 1
+            raise httpx.ConnectError("simulated connect error")
+
+        client = self.namespace["_GeminiTimeoutAsyncClient"](transport=httpx.MockTransport(handler))
+        with mock.patch("asyncio.sleep", new=mock.AsyncMock()) as sleep:
+            with self.assertRaises(httpx.ConnectError):
+                await client.get("https://example.test")
+        self.assertEqual(attempts["count"], 5)
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [0.5, 1.0, 2.0, 2.0])
         await client.aclose()
 
     async def test_async_request_cancellation_reaches_mock_transport(self):
