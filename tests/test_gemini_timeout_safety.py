@@ -187,7 +187,7 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
         client = self.namespace["_GeminiTimeoutSyncClient"](transport=httpx.MockTransport(timeout_handler))
         with self.assertRaises(httpx.ReadTimeout):
             client.get("https://example.test")
-        await client.aclose()
+        client.close()
 
     async def test_async_mocked_network_timeout_is_propagated_without_real_api_call(self):
         async def timeout_handler(request):
