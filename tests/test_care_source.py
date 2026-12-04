@@ -142,7 +142,7 @@ class CareSourceSyntaxTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         source = (root / "main.py").read_text(encoding="utf-8")
         self.assertIn("GEMINI_REQUEST_TIMEOUT_MS = 35000", source)
-        self.assertIn("GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0", source)
+        self.assertIn("GEMINI_CONNECT_TIMEOUT_SECONDS = 20.0", source)
         self.assertIn('os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL)', source)
 
 
