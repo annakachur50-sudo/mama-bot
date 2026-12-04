@@ -1964,7 +1964,7 @@ async def generate_kids_activity_async(
            if any(156 <= kids_age_months(age) < 216 for age in ages) else "")
     )
     last_error = "неизвестная ошибка проверки"
-    for attempt in range(1):
+    for attempt in range(2):
         attempt_prompt = prompt
         if attempt:
             attempt_prompt += (
