@@ -11,6 +11,7 @@ import re
 import sqlite3
 
 import psycopg
+import httpx
 
 from aiogram import BaseMiddleware, Bot, Dispatcher, F
 from aiogram.enums import ParseMode
@@ -426,18 +427,84 @@ if not TELEGRAM_BOT_TOKEN:
 if not GOOGLE_API_KEY:
     raise RuntimeError("Missing required secret: GOOGLE_API_KEY")
 
+# Short, cancellable budgets are intentionally limited to free interactive
+# chat and Kids generation. Paid image/style workflows use a separate client.
+GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0
+GEMINI_READ_TIMEOUT_SECONDS = 35.0
+GEMINI_WRITE_TIMEOUT_SECONDS = 10.0
+GEMINI_POOL_TIMEOUT_SECONDS = 5.0
+GEMINI_REQUEST_TIMEOUT_MS = 35000
+GEMINI_TOTAL_TIMEOUT_SECONDS = 40.0
+
+PAID_GEMINI_CONNECT_TIMEOUT_SECONDS = 15.0
+PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0
+PAID_GEMINI_WRITE_TIMEOUT_SECONDS = 30.0
+PAID_GEMINI_POOL_TIMEOUT_SECONDS = 10.0
+PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000
+PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0
+
+
+def _gemini_httpx_timeout() -> httpx.Timeout:
+    return httpx.Timeout(
+        connect=GEMINI_CONNECT_TIMEOUT_SECONDS,
+        read=GEMINI_READ_TIMEOUT_SECONDS,
+        write=GEMINI_WRITE_TIMEOUT_SECONDS,
+        pool=GEMINI_POOL_TIMEOUT_SECONDS,
+    )
+
+
+def _gemini_paid_httpx_timeout() -> httpx.Timeout:
+    return httpx.Timeout(
+        connect=PAID_GEMINI_CONNECT_TIMEOUT_SECONDS,
+        read=PAID_GEMINI_READ_TIMEOUT_SECONDS,
+        write=PAID_GEMINI_WRITE_TIMEOUT_SECONDS,
+        pool=PAID_GEMINI_POOL_TIMEOUT_SECONDS,
+    )
+
+
+class _GeminiTimeoutSyncClient(httpx.Client):
+    def build_request(self, *args, **kwargs):
+        kwargs["timeout"] = _gemini_httpx_timeout()
+        return super().build_request(*args, **kwargs)
+
+
+class _GeminiTimeoutAsyncClient(httpx.AsyncClient):
+    def build_request(self, *args, **kwargs):
+        kwargs["timeout"] = _gemini_httpx_timeout()
+        return super().build_request(*args, **kwargs)
+
+
+class _GeminiPaidTimeoutSyncClient(httpx.Client):
+    def build_request(self, *args, **kwargs):
+        kwargs["timeout"] = _gemini_paid_httpx_timeout()
+        return super().build_request(*args, **kwargs)
+
+
 client = genai.Client(
     api_key=GOOGLE_API_KEY,
-    http_options={
-        "base_url": "https://api.proxyapi.ru/google",
-        # ProxyAPI Vision и подробные протоколы могут отвечать дольше обычного текста.
-        # Значение задаётся в миллисекундах; оставляем запас для анализа фото.
-        "timeout": 120000,
-    },
+    http_options=types.HttpOptions(
+        base_url="https://api.proxyapi.ru/google",
+        timeout=GEMINI_REQUEST_TIMEOUT_MS,
+        retry_options=types.HttpRetryOptions(attempts=1),
+        httpx_client=_GeminiTimeoutSyncClient(),
+        httpx_async_client=_GeminiTimeoutAsyncClient(),
+    ),
+)
+# Paid workflows retain a much longer response window without weakening the
+# short timeout/cancellation policy used by chat and Kids. One attempt avoids
+# accidental duplicate billable generations after an ambiguous network error.
+paid_client = genai.Client(
+    api_key=GOOGLE_API_KEY,
+    http_options=types.HttpOptions(
+        base_url="https://api.proxyapi.ru/google",
+        timeout=PAID_GEMINI_REQUEST_TIMEOUT_MS,
+        retry_options=types.HttpRetryOptions(attempts=1),
+        httpx_client=_GeminiPaidTimeoutSyncClient(),
+    ),
 )
 bot = Bot(token=TELEGRAM_BOT_TOKEN)
 dispatcher = Dispatcher()
-configure_care_handlers(bot, client, os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL))
+configure_care_handlers(bot, paid_client, os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL))
 dispatcher.include_router(care_router)
 
 @dispatcher.message(CareStates.waiting_for_photo, F.photo)
@@ -1438,7 +1505,7 @@ def generate_wardrobe_outfits_sync(
             "оттенкам. Не объявляй сезонный цветотип, если он не был достоверно определён; "
             "используй только сохранённые рекомендации по цветам."
         )
-    response = client.models.generate_content(
+    response = paid_client.models.generate_content(
         model=GEMINI_MODEL,
         contents=user_request,
         config=types.GenerateContentConfig(
@@ -1866,7 +1933,7 @@ def kids_activity_answer_error(activity: str) -> str | None:
     return None
 
 
-def generate_kids_activity_sync(
+async def generate_kids_activity_async(
     ages: list[dict],
     previous: str | None = None,
     category: tuple[str, str, str] | None = None,
@@ -1941,10 +2008,43 @@ def generate_kids_activity_sync(
                 "Отгадка — одно утвердительное предложение до 15 слов, без альтернатив, сомнений, скобок "
                 "и запрещённых формулировок. Верни только готовую игру."
             )
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=attempt_prompt,
-            config=types.GenerateContentConfig(temperature=0.4 if attempt else 0.7),
+        request_started = time.monotonic()
+        logger.info(
+            "Kids Gemini request started: model=%s attempt=%s",
+            GEMINI_MODEL,
+            attempt + 1,
+        )
+        try:
+            response = await client.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=attempt_prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.4 if attempt else 0.7,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                ),
+            )
+        except asyncio.CancelledError:
+            logger.warning(
+                "Kids Gemini request cancelled: model=%s attempt=%s elapsed_ms=%s",
+                GEMINI_MODEL,
+                attempt + 1,
+                int((time.monotonic() - request_started) * 1000),
+            )
+            raise
+        except Exception as error:
+            logger.error(
+                "Kids Gemini request failed: model=%s attempt=%s elapsed_ms=%s exception_type=%s",
+                GEMINI_MODEL,
+                attempt + 1,
+                int((time.monotonic() - request_started) * 1000),
+                type(error).__name__,
+            )
+            raise
+        logger.info(
+            "Kids Gemini request succeeded: model=%s attempt=%s elapsed_ms=%s",
+            GEMINI_MODEL,
+            attempt + 1,
+            int((time.monotonic() - request_started) * 1000),
         )
         activity = (response.text or "").strip()
         last_error = kids_activity_answer_error(activity)
@@ -1957,15 +2057,37 @@ def generate_kids_activity_sync(
     )
 
 
+async def generate_kids_activity_with_timeout(
+    ages: list[dict],
+    previous: str | None = None,
+    category: tuple[str, str, str] | None = None,
+    timeout_seconds: float = 40,
+) -> str:
+    """Run the cancellable async SDK request; wait_for cancels the request on timeout."""
+    started = time.monotonic()
+    try:
+        return await asyncio.wait_for(
+            generate_kids_activity_async(ages, previous, category),
+            timeout=timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        logger.error(
+            "Kids Gemini generation timed out: model=%s timeout_seconds=%s elapsed_ms=%s",
+            GEMINI_MODEL,
+            timeout_seconds,
+            int((time.monotonic() - started) * 1000),
+        )
+        raise
+
+
 async def kids_activity_for_age(age: dict, user_id: int | None = None) -> str:
     context_key = kids_activity_context_key(user_id, [age]) if user_id is not None else None
     context = context_key[1] if context_key else f"child:{int(age['child_number'])}"
     previous = kids_last_activities.get(context_key) if context_key is not None else None
     category = kids_next_activity_category(user_id, context, [age])
     try:
-        activity = await asyncio.wait_for(
-            asyncio.to_thread(generate_kids_activity_sync, [age], previous, category),
-            timeout=35,
+        activity = await generate_kids_activity_with_timeout(
+            [age], previous, category, timeout_seconds=40
         )
         if not activity:
             raise ValueError("Gemini returned an empty activity")
@@ -1997,9 +2119,8 @@ async def kids_joint_activity(ages: list[dict], user_id: int | None = None) -> s
     previous = kids_last_activities.get(context_key) if context_key is not None else None
     category = kids_next_activity_category(user_id, "all", ages)
     try:
-        activity = await asyncio.wait_for(
-            asyncio.to_thread(generate_kids_activity_sync, ages, previous, category),
-            timeout=35,
+        activity = await generate_kids_activity_with_timeout(
+            ages, previous, category, timeout_seconds=40
         )
         if not activity:
             raise ValueError("Gemini returned an empty joint activity")
@@ -3617,15 +3738,14 @@ def personalized_system_prompt(
 
     return f"{SYSTEM_PROMPT}\n{rules}"
 
-def generate_reply(
+async def generate_reply(
     contents: list[types.Content],
     user_name: str | None = None,
     support_mode: bool = False,
     scenario_instruction: str | None = None,
 ) -> str:
-    # Повторные попытки выполняются в answer_with_gemini, поэтому здесь
-    # не создаём ещё один вложенный цикл, который надолго задерживает ответ.
-    response = client.models.generate_content(
+    """Use the async SDK so timeout and task cancellation stop the HTTP request."""
+    response = await client.aio.models.generate_content(
         model=GEMINI_MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
@@ -3963,7 +4083,7 @@ async def answer_with_gemini(
             reply = None
 
             request_kind = "voice" if voice_file_id is not None else "text"
-            for attempt in range(2):
+            for attempt in range(1):
                 request_started = time.monotonic()
                 logger.info(
                     "Gemini request started: model=%s kind=%s attempt=%s history_items=%s",
@@ -3973,12 +4093,14 @@ async def answer_with_gemini(
                     len(history),
                 )
                 try:
-                    reply = await asyncio.to_thread(
-                        generate_reply,
-                        request_contents,
-                        user_names.get(user_id),
-                        support_mode,
-                        scenario_instruction,
+                    reply = await asyncio.wait_for(
+                        generate_reply(
+                            request_contents,
+                            user_names.get(user_id),
+                            support_mode,
+                            scenario_instruction,
+                        ),
+                        timeout=GEMINI_TOTAL_TIMEOUT_SECONDS,
                     )
                     elapsed_ms = int((time.monotonic() - request_started) * 1000)
                     if reply:
@@ -4002,48 +4124,29 @@ async def answer_with_gemini(
                     elapsed_ms = int((time.monotonic() - request_started) * 1000)
                     response = getattr(error, "response", None)
                     http_status = getattr(response, "status_code", None)
-                    error_code = getattr(error, "code", None)
-                    error_status = getattr(error, "status", None)
-                    error_message = getattr(error, "message", None) or str(error)
-                    if GOOGLE_API_KEY:
-                        error_message = error_message.replace(GOOGLE_API_KEY, "[REDACTED_API_KEY]")
-                    error_message = re.sub(
-                        r"(?i)(api[_ -]?key|authorization|bearer)(\s*[:=]\s*)[^\s,;]+",
-                        r"\1\2[REDACTED]",
-                        str(error_message),
-                    )[:500]
                     logger.error(
                         "Gemini request failed: model=%s kind=%s attempt=%s elapsed_ms=%s "
-                        "exception_type=%s code=%s status=%s http_status=%s message=%s",
+                        "exception_type=%s http_status=%s",
                         GEMINI_MODEL,
                         request_kind,
                         attempt + 1,
                         elapsed_ms,
                         type(error).__name__,
-                        error_code,
-                        error_status,
                         http_status,
-                        error_message,
                     )
-                    if attempt == 0:
-                        await asyncio.sleep(2)
+                    # Do not log exception messages: they may contain request/user data.
+                    if support_mode:
+                        user_error_message = (
+                            "Не получилось получить ответ сейчас. Предыдущие сообщения сохранились; "
+                            "отправь последнюю реплику ещё раз, и продолжим с неё."
+                        )
+                        await message.answer(user_error_message)
                     else:
-                        if support_mode:
-                            error_message = (
-                                "Не получилось получить ответ сейчас. Предыдущие сообщения сохранились; "
-                                "отправь последнюю реплику ещё раз, и продолжим с неё."
-                            )
-                            error_markup = None
-                        else:
-                            error_message = (
-                                "Немножко подвисла связь у серверов 🙈\n\n"
-                                "Сделай пока глоток вкусного чая или кофе ☕️🍪\n"
-                                "Загляни через 15–20 минут — всё как раз наладится, "
-                                "и я буду на связи! 🌸✨"
-                            )
-                            error_markup = MENU_KEYBOARD
-                        await message.answer(error_message, reply_markup=error_markup)
-                        return
+                        await message.answer(
+                            "Связь с сервисом временно не отвечает 🙈 Попробуй ещё раз чуть позже.",
+                            reply_markup=MENU_KEYBOARD,
+                        )
+                    return
 
             if not reply:
                 if support_mode:
@@ -4076,10 +4179,13 @@ async def answer_with_gemini(
                     user_content if record_user_content else None,
                     reply,
                 )
+        except asyncio.CancelledError:
+            logger.warning("Gemini handler cancelled: kind=%s", locals().get("request_kind", "unknown"))
+            raise
         except Exception as general_error:
-            logger.exception(
-                "General error in answer_with_gemini: %s",
-                general_error,
+            logger.error(
+                "General error in answer_with_gemini: exception_type=%s",
+                type(general_error).__name__,
             )
             if support_mode:
                 await message.answer(
@@ -4679,12 +4785,15 @@ async def generate_wardrobe_result(
 
     try:
         await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-        result = await asyncio.to_thread(
-            generate_wardrobe_outfits_sync,
-            user_request,
-            palette_context,
-            is_home,
-            home_temp,
+        result = await asyncio.wait_for(
+            asyncio.to_thread(
+                generate_wardrobe_outfits_sync,
+                user_request,
+                palette_context,
+                is_home,
+                home_temp,
+            ),
+            timeout=PAID_GEMINI_TOTAL_TIMEOUT_SECONDS,
         )
         formatted_result = (
             wardrobe_home_result_html(result, home_temp)

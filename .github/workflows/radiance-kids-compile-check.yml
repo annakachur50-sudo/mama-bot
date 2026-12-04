@@ -5,6 +5,7 @@ on:
     branches:
       - feature/radiance-kids
       - fix/kids-variety-fileid-20261022
+      - fix/gemini-sdk-timeout-cancellation-20261204
       - feat/multi-kids-radiance-tone-20261022
       - feat/age-adaptive-kids-gemini-20261022
       - fix/radiance-ux-teen-labels-20261023

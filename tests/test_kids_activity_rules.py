@@ -65,7 +65,8 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("ages = await asyncio.to_thread(load_family_ages, user_id)", SOURCE)
 
     def test_joint_prompt_includes_every_participant(self):
-        self.assertIn("asyncio.to_thread(generate_kids_activity_sync, ages, previous, category)", SOURCE)
+        self.assertIn("await generate_kids_activity_with_timeout(", SOURCE)
+        self.assertIn("ages, previous, category, timeout_seconds=40", SOURCE)
         self.assertIn("для всех перечисленных возрастов", SOURCE)
         self.assertIn("разные роли", SOURCE)
         self.assertIn("или уровни сложности", SOURCE)
@@ -111,7 +112,7 @@ class KidsAgeRulesTests(unittest.TestCase):
                 self.assertIn(f"({HELPERS['format_child_age'](selected_age)})", second.splitlines()[0])
 
     def test_live_generation_retries_duplicate_and_fallback_excludes_previous(self):
-        start = SOURCE.index("def generate_kids_activity_sync(")
+        start = SOURCE.index("async def generate_kids_activity_async(")
         end = SOURCE.index("\n\nasync def kids_activity_for_age(", start)
         generator = SOURCE[start:end]
         self.assertIn("kids_activity_is_duplicate(activity, previous)", generator)
@@ -156,7 +157,7 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertEqual(SOURCE.count("Сделай или отправь своё любимое селфи"), 1)
 
     def test_kids_prompt_addresses_adult_and_requires_scannable_format(self):
-        start = SOURCE.index("def generate_kids_activity_sync(")
+        start = SOURCE.index("async def generate_kids_activity_async(")
         end = SOURCE.index("\n\nasync def kids_activity_for_age(", start)
         prompt = SOURCE[start:end]
         self.assertIn("ответ именно взрослому, а не ребёнку", prompt)
@@ -183,8 +184,8 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn('return (user_id, "all")', SOURCE)
         self.assertIn("kids_activity_context_key(user_id, [age])", SOURCE)
         self.assertIn("kids_activity_context_key(user_id, ages, joint=True)", SOURCE)
-        self.assertIn("generate_kids_activity_sync, [age], previous, category", SOURCE)
-        self.assertIn("generate_kids_activity_sync, ages, previous, category", SOURCE)
+        self.assertIn("[age], previous, category, timeout_seconds=40", SOURCE)
+        self.assertIn("ages, previous, category, timeout_seconds=40", SOURCE)
 
         category_fn = HELPERS["kids_next_activity_category"]
         context_key = HELPERS["kids_activity_context_key"](42, [age(7)])
@@ -249,7 +250,7 @@ class KidsAgeRulesTests(unittest.TestCase):
 
     def test_game_html_is_escaped_before_controlled_formatting(self):
         start = SOURCE.index("def format_kids_activity_html(")
-        end = SOURCE.index("\n\ndef generate_kids_activity_sync(", start)
+        end = SOURCE.index("\n\nasync def generate_kids_activity_with_timeout(", start)
         formatter = SOURCE[start:end]
         self.assertIn("html.escape(line, quote=False)", formatter)
         self.assertIn('escaped_line = f"<b>{escaped_line}</b>"', formatter)
@@ -268,7 +269,7 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertEqual(label(age(18)), "✨ Старший подросток")
 
     def test_riddle_prompt_requires_one_grounded_answer_for_all_ages(self):
-        start = SOURCE.index("def generate_kids_activity_sync(")
+        start = SOURCE.index("async def generate_kids_activity_async(")
         end = SOURCE.index("\n\nasync def kids_activity_for_age(", start)
         prompt = SOURCE[start:end]
         self.assertIn("условие, в котором достаточно фактов для одного проверяемого ответа", prompt)
@@ -340,7 +341,7 @@ class KidsAgeRulesTests(unittest.TestCase):
     def test_kids_messages_use_html_parse_mode_and_controlled_spoiler(self):
         self.assertIn("parse_mode=ParseMode.HTML", SOURCE)
         start = SOURCE.index("def format_kids_activity_html(")
-        end = SOURCE.index("\n\ndef generate_kids_activity_sync(", start)
+        end = SOURCE.index("\n\nasync def generate_kids_activity_with_timeout(", start)
         formatter = SOURCE[start:end]
         self.assertIn("html.escape(answer, quote=False)", formatter)
         self.assertIn("<tg-spoiler>{escaped_answer}</tg-spoiler>", formatter)

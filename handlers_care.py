@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import re
+import time
 from typing import Any
 
 from aiogram import F, Router
@@ -291,11 +292,11 @@ async def _delete_callback_message(callback: CallbackQuery) -> None:
         await callback.message.delete()
     except TelegramBadRequest as error:
         # Includes Telegram's "message to delete not found" / "message can't be deleted" responses.
-        logger.debug("Telegram rejected care message deletion: %s", error)
+        logger.debug("Telegram rejected care message deletion: exception_type=%s", type(error).__name__)
     except Exception as error:
         # Unexpected deletion failures must not interrupt the flow.
         # The next step should still be delivered so the user is never stuck.
-        logger.debug("Could not delete care step message: %s", error)
+        logger.debug("Could not delete care step message: exception_type=%s", type(error).__name__)
 
 
 
@@ -381,6 +382,7 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
         "Изучаю текстуру кожи... ✨" if image_bytes is not None
         else "🌸 Подбираю уход и собираю рекомендации…"
     )
+    request_started_at = time.monotonic()
     try:
         parts = [types.Part.from_text(text=prompt)]
         if image_bytes is not None:
@@ -397,9 +399,8 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
                 model=_model,
                 contents=[types.Content(role="user", parts=parts)],
             ),
-            # The shared SDK client has a 120s HTTP timeout; keep this outer
-            # guard slightly longer so the SDK can return its actual API error.
-            timeout=125,
+            # This paid-only client allows long photo analysis and routine generation.
+            timeout=160,
         )
         raw_result = (response.text or "").strip()
         if not raw_result:
@@ -430,10 +431,15 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
     except asyncio.CancelledError:
         raise
     except Exception as error:
-        if image_bytes is not None:
-            logger.exception("Care vision error: %s", error)
-        else:
-            logger.exception("Care generation error: %s", error)
+        error_response = getattr(error, "response", None)
+        http_status = getattr(error_response, "status_code", None)
+        logger.warning(
+            "Care Gemini request failed: kind=%s elapsed_ms=%d exception_type=%s http_status=%s",
+            "vision" if image_bytes is not None else "text",
+            int((time.monotonic() - request_started_at) * 1000),
+            type(error).__name__,
+            http_status,
+        )
         try:
             await asyncio.to_thread(mark_care_result_status_sync, order_id, user_id, "failed")
         except Exception:
@@ -635,6 +641,7 @@ async def choose_care_mode(callback: CallbackQuery, state: FSMContext) -> None:
     if mode == "photo":
         # Do all consent reads/writes before deleting the visible menu. If storage
         # is temporarily unavailable, the user can retry instead of being stranded.
+        consent_started_at = time.monotonic()
         try:
             has_consent = await asyncio.to_thread(has_care_photo_consent_sync, user_id)
             if has_consent:
@@ -643,8 +650,12 @@ async def choose_care_mode(callback: CallbackQuery, state: FSMContext) -> None:
                 )
                 if not consent_recorded:
                     raise RuntimeError("Could not carry photo consent to the current order")
-        except Exception:
-            logger.exception("Could not prepare care photo consent for order %s", order_id)
+        except Exception as error:
+            logger.warning(
+                "Care photo consent preparation failed: elapsed_ms=%d exception_type=%s",
+                int((time.monotonic() - consent_started_at) * 1000),
+                type(error).__name__,
+            )
             await callback.message.answer(
                 "Не получилось подготовить шаг с фотографией. Ничего не потерялось — "
                 "нажми «Подобрать по фото» ещё раз чуть позже 🌿"
@@ -911,6 +922,7 @@ async def _analyze_care_photo_file(message: Message, state: FSMContext, order_id
     """Download a Telegram photo in memory; cache only after successful analysis."""
     image_bytes = None
     buffer = io.BytesIO()
+    photo_started_at = time.monotonic()
     try:
         await _bot.send_chat_action(chat_id=message.chat.id, action="typing")
         file_info = await _bot.get_file(file_id)
@@ -939,7 +951,13 @@ async def _analyze_care_photo_file(message: Message, state: FSMContext, order_id
     except asyncio.CancelledError:
         raise
     except Exception as error:
-        logger.exception("Care photo processing error: %s", error)
+        error_response = getattr(error, "response", None)
+        logger.warning(
+            "Care photo processing failed: elapsed_ms=%d exception_type=%s http_status=%s",
+            int((time.monotonic() - photo_started_at) * 1000),
+            type(error).__name__,
+            getattr(error_response, "status_code", None),
+        )
         await message.answer(
             "Не получилось обработать фото. Оплата сохранена — попробуй повторить позже, повторно платить не нужно 🌸",
             reply_markup=care_result_keyboard(order_id),
