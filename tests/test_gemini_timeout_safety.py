@@ -56,7 +56,16 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertIn("Kids Gemini request succeeded", source)
         self.assertIn("exception_type=%s", source)
         self.assertNotIn("attempt_prompt=%s", source)
-        self.assertNotIn("response.text", source[source.index("logger."):])
+        log_calls = [
+            ast.unparse(item) for item in ast.walk(node)
+            if isinstance(item, ast.Call)
+            and isinstance(item.func, ast.Attribute)
+            and isinstance(item.func.value, ast.Name)
+            and item.func.value.id == "logger"
+        ]
+        combined_logs = "\\n".join(log_calls)
+        self.assertNotIn("attempt_prompt", combined_logs)
+        self.assertNotIn("response.text", combined_logs)
 
     def test_main_handler_keeps_existing_safe_gemini_diagnostics(self):
         source, _ = self.function_source("answer_with_gemini")
