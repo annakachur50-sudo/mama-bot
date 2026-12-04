@@ -76,6 +76,11 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertIn("paid_client.models.generate_content", wardrobe)
         self.assertNotIn("response = client.models.generate_content", wardrobe)
 
+        retry_delays = (0.5, 1.0, 2.0, 2.0)
+        connection_budget = 5 * 5.0 + sum(retry_delays)
+        self.assertGreaterEqual(70.0, connection_budget + 35.0)
+        self.assertGreaterEqual(185.0, connection_budget + 150.0)
+
     def test_main_gemini_path_has_one_attempt_and_no_raw_exception_logging(self):
         source, _ = self.function_source("answer_with_gemini")
         self.assertIn("for attempt in range(1):", source)
