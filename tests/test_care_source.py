@@ -175,6 +175,29 @@ class CareSourceSyntaxTests(unittest.TestCase):
         self.assertIn("async def open_care_from_menu", care)
 
 
+    def test_gemini_failures_log_safe_diagnostics_without_message_content(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "main.py").read_text(encoding="utf-8")
+        start = source.index("async def answer_with_gemini")
+        end = source.index('@dispatcher.message(F.voice)', start)
+        handler = source[start:end]
+        for expected in (
+            "Gemini request started:",
+            "Gemini request succeeded:",
+            "Gemini returned an empty response:",
+            "Gemini request failed:",
+            "elapsed_ms=%s",
+            "exception_type=%s",
+            "http_status=%s",
+            "error_message.replace(GOOGLE_API_KEY, \"[REDACTED_API_KEY]\")",
+            "request_kind = \"voice\" if voice_file_id is not None else \"text\"",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, handler)
+        self.assertNotIn("prompt=%s", handler)
+        self.assertNotIn("request_contents=%s", handler)
+
+
 class CarePhotoFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_photo_mode_keeps_menu_until_consent_is_ready_and_sends_next_step(self):
         callback = SimpleNamespace(

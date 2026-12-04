@@ -3962,7 +3962,16 @@ async def answer_with_gemini(
             request_contents = [*history, user_content]
             reply = None
 
+            request_kind = "voice" if voice_file_id is not None else "text"
             for attempt in range(2):
+                request_started = time.monotonic()
+                logger.info(
+                    "Gemini request started: model=%s kind=%s attempt=%s history_items=%s",
+                    GEMINI_MODEL,
+                    request_kind,
+                    attempt + 1,
+                    len(history),
+                )
                 try:
                     reply = await asyncio.to_thread(
                         generate_reply,
@@ -3971,10 +3980,51 @@ async def answer_with_gemini(
                         support_mode,
                         scenario_instruction,
                     )
+                    elapsed_ms = int((time.monotonic() - request_started) * 1000)
                     if reply:
+                        logger.info(
+                            "Gemini request succeeded: model=%s kind=%s attempt=%s elapsed_ms=%s output_chars=%s",
+                            GEMINI_MODEL,
+                            request_kind,
+                            attempt + 1,
+                            elapsed_ms,
+                            len(reply),
+                        )
                         break
+                    logger.warning(
+                        "Gemini returned an empty response: model=%s kind=%s attempt=%s elapsed_ms=%s",
+                        GEMINI_MODEL,
+                        request_kind,
+                        attempt + 1,
+                        elapsed_ms,
+                    )
                 except Exception as error:
-                    logger.warning("Attempt %s failed: %s", attempt + 1, error)
+                    elapsed_ms = int((time.monotonic() - request_started) * 1000)
+                    response = getattr(error, "response", None)
+                    http_status = getattr(response, "status_code", None)
+                    error_code = getattr(error, "code", None)
+                    error_status = getattr(error, "status", None)
+                    error_message = getattr(error, "message", None) or str(error)
+                    if GOOGLE_API_KEY:
+                        error_message = error_message.replace(GOOGLE_API_KEY, "[REDACTED_API_KEY]")
+                    error_message = re.sub(
+                        r"(?i)(api[_ -]?key|authorization|bearer)(\s*[:=]\s*)[^\s,;]+",
+                        r"\1\2[REDACTED]",
+                        str(error_message),
+                    )[:500]
+                    logger.error(
+                        "Gemini request failed: model=%s kind=%s attempt=%s elapsed_ms=%s "
+                        "exception_type=%s code=%s status=%s http_status=%s message=%s",
+                        GEMINI_MODEL,
+                        request_kind,
+                        attempt + 1,
+                        elapsed_ms,
+                        type(error).__name__,
+                        error_code,
+                        error_status,
+                        http_status,
+                        error_message,
+                    )
                     if attempt == 0:
                         await asyncio.sleep(2)
                     else:
