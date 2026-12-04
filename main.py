@@ -2187,7 +2187,7 @@ async def kids_joint_activity(ages: list[dict], user_id: int | None = None) -> s
     category = kids_next_activity_category(user_id, "all", ages)
     try:
         activity = await generate_kids_activity_with_timeout(
-            ages, previous, category, timeout_seconds=105
+            ages, previous, category, timeout_seconds=70
         )
         if not activity:
             raise ValueError("Gemini returned an empty joint activity")
