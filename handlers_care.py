@@ -39,6 +39,7 @@ from payments import (
 
 logger = logging.getLogger("telegram-gemini-bot.care")
 care_router = Router(name="care")
+CARE_GEMINI_TOTAL_TIMEOUT_SECONDS = 220.0
 
 _bot = None
 _client = None
@@ -400,7 +401,7 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
                 contents=[types.Content(role="user", parts=parts)],
             ),
             # This paid-only client allows long photo analysis and routine generation.
-            timeout=160,
+            timeout=CARE_GEMINI_TOTAL_TIMEOUT_SECONDS,
         )
         raw_result = (response.text or "").strip()
         if not raw_result:
