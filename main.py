@@ -427,14 +427,21 @@ if not TELEGRAM_BOT_TOKEN:
 if not GOOGLE_API_KEY:
     raise RuntimeError("Missing required secret: GOOGLE_API_KEY")
 
-# Network timeouts are phase-specific. The SDK's scalar timeout remains a
-# server-side budget; the injected HTTPX clients enforce short connect waits.
+# Short, cancellable budgets are intentionally limited to free interactive
+# chat and Kids generation. Paid image/style workflows use a separate client.
 GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0
 GEMINI_READ_TIMEOUT_SECONDS = 35.0
 GEMINI_WRITE_TIMEOUT_SECONDS = 10.0
 GEMINI_POOL_TIMEOUT_SECONDS = 5.0
 GEMINI_REQUEST_TIMEOUT_MS = 35000
 GEMINI_TOTAL_TIMEOUT_SECONDS = 40.0
+
+PAID_GEMINI_CONNECT_TIMEOUT_SECONDS = 15.0
+PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0
+PAID_GEMINI_WRITE_TIMEOUT_SECONDS = 30.0
+PAID_GEMINI_POOL_TIMEOUT_SECONDS = 10.0
+PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000
+PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0
 
 
 def _gemini_httpx_timeout() -> httpx.Timeout:
@@ -443,6 +450,15 @@ def _gemini_httpx_timeout() -> httpx.Timeout:
         read=GEMINI_READ_TIMEOUT_SECONDS,
         write=GEMINI_WRITE_TIMEOUT_SECONDS,
         pool=GEMINI_POOL_TIMEOUT_SECONDS,
+    )
+
+
+def _gemini_paid_httpx_timeout() -> httpx.Timeout:
+    return httpx.Timeout(
+        connect=PAID_GEMINI_CONNECT_TIMEOUT_SECONDS,
+        read=PAID_GEMINI_READ_TIMEOUT_SECONDS,
+        write=PAID_GEMINI_WRITE_TIMEOUT_SECONDS,
+        pool=PAID_GEMINI_POOL_TIMEOUT_SECONDS,
     )
 
 
@@ -458,6 +474,12 @@ class _GeminiTimeoutAsyncClient(httpx.AsyncClient):
         return super().build_request(*args, **kwargs)
 
 
+class _GeminiPaidTimeoutSyncClient(httpx.Client):
+    def build_request(self, *args, **kwargs):
+        kwargs["timeout"] = _gemini_paid_httpx_timeout()
+        return super().build_request(*args, **kwargs)
+
+
 client = genai.Client(
     api_key=GOOGLE_API_KEY,
     http_options=types.HttpOptions(
@@ -468,9 +490,21 @@ client = genai.Client(
         httpx_async_client=_GeminiTimeoutAsyncClient(),
     ),
 )
+# Paid workflows retain a much longer response window without weakening the
+# short timeout/cancellation policy used by chat and Kids. One attempt avoids
+# accidental duplicate billable generations after an ambiguous network error.
+paid_client = genai.Client(
+    api_key=GOOGLE_API_KEY,
+    http_options=types.HttpOptions(
+        base_url="https://api.proxyapi.ru/google",
+        timeout=PAID_GEMINI_REQUEST_TIMEOUT_MS,
+        retry_options=types.HttpRetryOptions(attempts=1),
+        httpx_client=_GeminiPaidTimeoutSyncClient(),
+    ),
+)
 bot = Bot(token=TELEGRAM_BOT_TOKEN)
 dispatcher = Dispatcher()
-configure_care_handlers(bot, client, os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL))
+configure_care_handlers(bot, paid_client, os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL))
 dispatcher.include_router(care_router)
 
 @dispatcher.message(CareStates.waiting_for_photo, F.photo)
@@ -1471,7 +1505,7 @@ def generate_wardrobe_outfits_sync(
             "оттенкам. Не объявляй сезонный цветотип, если он не был достоверно определён; "
             "используй только сохранённые рекомендации по цветам."
         )
-    response = client.models.generate_content(
+    response = paid_client.models.generate_content(
         model=GEMINI_MODEL,
         contents=user_request,
         config=types.GenerateContentConfig(
@@ -4751,12 +4785,15 @@ async def generate_wardrobe_result(
 
     try:
         await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-        result = await asyncio.to_thread(
-            generate_wardrobe_outfits_sync,
-            user_request,
-            palette_context,
-            is_home,
-            home_temp,
+        result = await asyncio.wait_for(
+            asyncio.to_thread(
+                generate_wardrobe_outfits_sync,
+                user_request,
+                palette_context,
+                is_home,
+                home_temp,
+            ),
+            timeout=PAID_GEMINI_TOTAL_TIMEOUT_SECONDS,
         )
         formatted_result = (
             wardrobe_home_result_html(result, home_temp)

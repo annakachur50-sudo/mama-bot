@@ -2,9 +2,11 @@ import ast
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
-from handlers_care import (CareStates, _care_routine_system_rules, care_photo_category_keyboard, choose_care_mode, choose_care_photo_category, process_care_text)
+import handlers_care
+
+from handlers_care import (CareStates, _care_routine_system_rules, care_photo_category_keyboard, choose_care_mode, choose_care_photo_category, process_care_text, send_care_result)
 
 
 class CareSourceSyntaxTests(unittest.TestCase):
@@ -19,12 +21,15 @@ class CareSourceSyntaxTests(unittest.TestCase):
             with self.subTest(module=name):
                 ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
 
-    def test_vision_uses_jpeg_bytes_and_detailed_error_logging(self):
+    def test_vision_uses_jpeg_bytes_and_safe_error_logging(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "handlers_care.py").read_text(encoding="utf-8")
         self.assertIn('types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg")', source)
-        self.assertIn('logger.exception("Care vision error: %s", error)', source)
-        self.assertIn("timeout=125", source)
+        self.assertIn('logger.warning(', source)
+        self.assertIn('exception_type=%s http_status=%s', source)
+        self.assertNotIn('logger.exception("Care vision error:', source)
+        self.assertNotIn('logger.exception("Care generation error:', source)
+        self.assertIn("timeout=160", source)
 
     def test_care_inline_step_messages_are_deleted_on_transitions(self):
         root = Path(__file__).resolve().parents[1]
@@ -344,3 +349,31 @@ class CarePhotoFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CareSafeLoggingRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_care_failure_logs_only_safe_metadata(self):
+        secret_details = "PROMPT_SECRET API_KEY_SECRET USER_SECRET"
+        error = RuntimeError(secret_details)
+        error.response = SimpleNamespace(status_code=502)
+        fake_client = SimpleNamespace(
+            models=SimpleNamespace(generate_content=Mock(side_effect=error))
+        )
+        status = SimpleNamespace(edit_text=AsyncMock(), delete=AsyncMock())
+        message = SimpleNamespace(answer=AsyncMock(return_value=status))
+
+        with patch.object(handlers_care, "_client", fake_client), \
+             patch("handlers_care.mark_care_result_status_sync"), \
+             self.assertLogs("telegram-gemini-bot.care", level="WARNING") as captured:
+            result = await send_care_result(
+                message, "order-test", 123, "PRIVATE_PROMPT_TEXT"
+            )
+
+        self.assertFalse(result)
+        joined = "\\n".join(captured.output)
+        self.assertIn("exception_type=RuntimeError", joined)
+        self.assertIn("http_status=502", joined)
+        self.assertIn("elapsed_ms=", joined)
+        for forbidden in (secret_details, "PRIVATE_PROMPT_TEXT", "PROMPT_SECRET", "API_KEY_SECRET", "USER_SECRET"):
+            self.assertNotIn(forbidden, joined)
+        self.assertNotIn("Traceback", joined)

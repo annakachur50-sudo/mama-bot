@@ -3,6 +3,8 @@ import asyncio
 import unittest
 from pathlib import Path
 
+import httpx
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,16 +51,27 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertNotIn("attempt_prompt", source)
         self.assertNotIn("error_message", source)
 
-    def test_global_http_timeouts_and_sdk_retry_are_bounded(self):
-        self.assertIn("GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0", self.source)
-        self.assertIn("GEMINI_READ_TIMEOUT_SECONDS = 35.0", self.source)
-        self.assertIn("GEMINI_WRITE_TIMEOUT_SECONDS = 10.0", self.source)
-        self.assertIn("GEMINI_POOL_TIMEOUT_SECONDS = 5.0", self.source)
-        self.assertIn("GEMINI_REQUEST_TIMEOUT_MS = 35000", self.source)
-        self.assertIn("GEMINI_TOTAL_TIMEOUT_SECONDS = 40.0", self.source)
-        self.assertIn("types.HttpRetryOptions(attempts=1)", self.source)
-        self.assertIn("httpx_client=_GeminiTimeoutSyncClient()", self.source)
-        self.assertIn("httpx_async_client=_GeminiTimeoutAsyncClient()", self.source)
+    def test_short_and_paid_clients_have_separate_timeout_budgets(self):
+        for expected in (
+            "GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0",
+            "GEMINI_READ_TIMEOUT_SECONDS = 35.0",
+            "GEMINI_REQUEST_TIMEOUT_MS = 35000",
+            "GEMINI_TOTAL_TIMEOUT_SECONDS = 40.0",
+            "PAID_GEMINI_CONNECT_TIMEOUT_SECONDS = 15.0",
+            "PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0",
+            "PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000",
+            "PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0",
+            "types.HttpRetryOptions(attempts=1)",
+            "httpx_client=_GeminiTimeoutSyncClient()",
+            "httpx_async_client=_GeminiTimeoutAsyncClient()",
+            "httpx_client=_GeminiPaidTimeoutSyncClient()",
+            "configure_care_handlers(bot, paid_client",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, self.source)
+        wardrobe, _ = self.function_source("generate_wardrobe_outfits_sync")
+        self.assertIn("paid_client.models.generate_content", wardrobe)
+        self.assertNotIn("client.models.generate_content", wardrobe)
 
     def test_main_gemini_path_has_one_attempt_and_no_raw_exception_logging(self):
         source, _ = self.function_source("answer_with_gemini")
@@ -125,3 +138,74 @@ class AsyncCancellationBehaviorTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8"))
+        wanted = {
+            "_gemini_httpx_timeout",
+            "_gemini_paid_httpx_timeout",
+            "_GeminiTimeoutSyncClient",
+            "_GeminiTimeoutAsyncClient",
+            "_GeminiPaidTimeoutSyncClient",
+        }
+        nodes = [
+            node for node in tree.body
+            if (isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in wanted)
+            or (
+                isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id in {
+                    "GEMINI_CONNECT_TIMEOUT_SECONDS", "GEMINI_READ_TIMEOUT_SECONDS",
+                    "GEMINI_WRITE_TIMEOUT_SECONDS", "GEMINI_POOL_TIMEOUT_SECONDS",
+                    "PAID_GEMINI_CONNECT_TIMEOUT_SECONDS", "PAID_GEMINI_READ_TIMEOUT_SECONDS",
+                    "PAID_GEMINI_WRITE_TIMEOUT_SECONDS", "PAID_GEMINI_POOL_TIMEOUT_SECONDS",
+                } for target in node.targets)
+            )
+        ]
+        namespace = {"httpx": httpx}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "<isolated-gemini-httpx>", "exec"), namespace)
+        cls.namespace = namespace
+
+    async def test_sync_and_async_clients_apply_short_and_paid_phase_timeouts(self):
+        short_sync = self.namespace["_GeminiTimeoutSyncClient"](transport=httpx.MockTransport(lambda request: httpx.Response(200)))
+        paid_sync = self.namespace["_GeminiPaidTimeoutSyncClient"](transport=httpx.MockTransport(lambda request: httpx.Response(200)))
+        short_request = short_sync.build_request("GET", "https://example.test")
+        paid_request = paid_sync.build_request("GET", "https://example.test")
+        self.assertEqual(short_request.extensions["timeout"], {"connect": 7.0, "read": 35.0, "write": 10.0, "pool": 5.0})
+        self.assertEqual(paid_request.extensions["timeout"], {"connect": 15.0, "read": 150.0, "write": 30.0, "pool": 10.0})
+        await short_sync.aclose()
+        await paid_sync.aclose()
+
+        async def handler(request):
+            return httpx.Response(200)
+        short_async = self.namespace["_GeminiTimeoutAsyncClient"](transport=httpx.MockTransport(handler))
+        async_request = short_async.build_request("GET", "https://example.test")
+        self.assertEqual(async_request.extensions["timeout"], {"connect": 7.0, "read": 35.0, "write": 10.0, "pool": 5.0})
+        await short_async.aclose()
+
+    async def test_mocked_network_timeout_is_propagated_without_real_api_call(self):
+        def timeout_handler(request):
+            raise httpx.ReadTimeout("simulated network timeout")
+        client = self.namespace["_GeminiTimeoutSyncClient"](transport=httpx.MockTransport(timeout_handler))
+        with self.assertRaises(httpx.ReadTimeout):
+            client.get("https://example.test")
+        await client.aclose()
+
+    async def test_async_request_cancellation_reaches_mock_transport(self):
+        cancelled = asyncio.Event()
+        async def hanging_handler(request):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+        client = self.namespace["_GeminiTimeoutAsyncClient"](transport=httpx.MockTransport(hanging_handler))
+        task = asyncio.create_task(client.get("https://example.test"))
+        await asyncio.sleep(0)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(cancelled.is_set())
+        await client.aclose()

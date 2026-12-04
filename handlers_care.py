@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import re
+import time
 from typing import Any
 
 from aiogram import F, Router
@@ -381,6 +382,7 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
         "Изучаю текстуру кожи... ✨" if image_bytes is not None
         else "🌸 Подбираю уход и собираю рекомендации…"
     )
+    request_started_at = time.monotonic()
     try:
         parts = [types.Part.from_text(text=prompt)]
         if image_bytes is not None:
@@ -397,9 +399,8 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
                 model=_model,
                 contents=[types.Content(role="user", parts=parts)],
             ),
-            # The shared SDK client has a 120s HTTP timeout; keep this outer
-            # guard slightly longer so the SDK can return its actual API error.
-            timeout=125,
+            # This paid-only client allows long photo analysis and routine generation.
+            timeout=160,
         )
         raw_result = (response.text or "").strip()
         if not raw_result:
@@ -430,10 +431,15 @@ async def send_care_result(message: Message, order_id: str, user_id: int, prompt
     except asyncio.CancelledError:
         raise
     except Exception as error:
-        if image_bytes is not None:
-            logger.exception("Care vision error: %s", error)
-        else:
-            logger.exception("Care generation error: %s", error)
+        error_response = getattr(error, "response", None)
+        http_status = getattr(error_response, "status_code", None)
+        logger.warning(
+            "Care Gemini request failed: kind=%s elapsed_ms=%d exception_type=%s http_status=%s",
+            "vision" if image_bytes is not None else "text",
+            int((time.monotonic() - request_started_at) * 1000),
+            type(error).__name__,
+            http_status,
+        )
         try:
             await asyncio.to_thread(mark_care_result_status_sync, order_id, user_id, "failed")
         except Exception:
