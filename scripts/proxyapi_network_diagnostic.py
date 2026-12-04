@@ -83,10 +83,10 @@ def probe_once(connect_timeout: float, http_timeout: float) -> dict:
                 tls_ok = True
                 tls_sock.settimeout(http_timeout)
                 request = (
-                    f"HEAD {HEAD_PATH} HTTP/1.1\\r\\n"
-                    f"Host: {HOST}\\r\\n"
-                    "User-Agent: mama247-connectivity-check/1.0\\r\\n"
-                    "Connection: close\\r\\n\\r\\n"
+                    f"HEAD {HEAD_PATH} HTTP/1.1\r\n"
+                    f"Host: {HOST}\r\n"
+                    "User-Agent: mama247-connectivity-check/1.0\r\n"
+                    "Connection: close\r\n\r\n"
                 ).encode("ascii")
                 http_started = time.monotonic()
                 try:
