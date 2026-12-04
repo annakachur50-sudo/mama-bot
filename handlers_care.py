@@ -292,11 +292,11 @@ async def _delete_callback_message(callback: CallbackQuery) -> None:
         await callback.message.delete()
     except TelegramBadRequest as error:
         # Includes Telegram's "message to delete not found" / "message can't be deleted" responses.
-        logger.debug("Telegram rejected care message deletion: %s", error)
+        logger.debug("Telegram rejected care message deletion: exception_type=%s", type(error).__name__)
     except Exception as error:
         # Unexpected deletion failures must not interrupt the flow.
         # The next step should still be delivered so the user is never stuck.
-        logger.debug("Could not delete care step message: %s", error)
+        logger.debug("Could not delete care step message: exception_type=%s", type(error).__name__)
 
 
 
