@@ -71,7 +71,7 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
                 self.assertIn(expected, self.source)
         wardrobe, _ = self.function_source("generate_wardrobe_outfits_sync")
         self.assertIn("paid_client.models.generate_content", wardrobe)
-        self.assertNotIn("client.models.generate_content", wardrobe)
+        self.assertNotIn("response = client.models.generate_content", wardrobe)
 
     def test_main_gemini_path_has_one_attempt_and_no_raw_exception_logging(self):
         source, _ = self.function_source("answer_with_gemini")
