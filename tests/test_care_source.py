@@ -146,6 +146,30 @@ class CareSourceSyntaxTests(unittest.TestCase):
         self.assertIn("GEMINI_CONNECT_TIMEOUT_SECONDS = 5.0", source)
         self.assertIn('os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL)', source)
 
+    def test_radiance_and_care_photo_flows_use_configured_gemini_clients(self):
+        root = Path(__file__).resolve().parents[1]
+        main_source = (root / "main.py").read_text(encoding="utf-8")
+        care_source = (root / "handlers_care.py").read_text(encoding="utf-8")
+
+        radiance_start = main_source.index("def analyze_radiance_photo_sync(")
+        radiance_end = main_source.index("\\ndef radiance_result_html(", radiance_start)
+        radiance_photo = main_source[radiance_start:radiance_end]
+        self.assertIn("client.models.generate_content(", radiance_photo)
+        self.assertIn("httpx_client=_GeminiTimeoutSyncClient(", main_source)
+        self.assertIn("httpx_async_client=_GeminiTimeoutAsyncClient(", main_source)
+
+        wardrobe_start = main_source.index("def generate_wardrobe_outfits_sync(")
+        wardrobe_end = main_source.index("\\ndef radiance_menu_keyboard(", wardrobe_start)
+        wardrobe = main_source[wardrobe_start:wardrobe_end]
+        self.assertIn("paid_client.models.generate_content(", wardrobe)
+
+        self.assertIn("configure_care_handlers(bot, paid_client", main_source)
+        self.assertIn("_client, _model = bot, gemini_client, model", care_source)
+        self.assertIn("_client.models.generate_content,", care_source)
+        photo_start = care_source.index("async def _analyze_care_photo_file(")
+        photo_end = care_source.index("async def process_care_photo(", photo_start)
+        self.assertIn("await send_care_result(", care_source[photo_start:photo_end])
+
 
     def test_photo_and_quiz_prompts_share_strict_care_routine_rules(self):
         root = Path(__file__).resolve().parents[1]
