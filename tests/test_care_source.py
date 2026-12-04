@@ -196,7 +196,8 @@ class CareSourceSyntaxTests(unittest.TestCase):
                 self.assertIn(expected, handler)
         self.assertNotIn("prompt=%s", handler)
         self.assertNotIn("request_contents=%s", handler)
-        self.assertNotIn("error_message", handler)
+        self.assertNotIn("error_message=%s", handler)
+        self.assertNotIn('getattr(error, "message"', handler)
         self.assertNotIn("str(error)", handler)
 
 
