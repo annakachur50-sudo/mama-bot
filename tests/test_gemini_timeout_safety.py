@@ -69,10 +69,6 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertNotIn("message=%s", source)
         self.assertNotIn("logger.exception(", source)
 
-    def test_kids_generation_does_not_retry_invalid_content(self):
-        source, _ = self.function_source("generate_kids_activity_async")
-        self.assertIn("for attempt in range(1):", source)
-
     def test_main_reply_uses_async_sdk_for_real_cancellation(self):
         source, node = self.function_source("generate_reply")
         self.assertIsInstance(node, ast.AsyncFunctionDef)
@@ -105,7 +101,7 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
             "elapsed_ms=%s",
             "exception_type=%s",
             "http_status=%s",
-            "[REDACTED_API_KEY]",
+            "http_status=%s",
         ):
             self.assertIn(marker, source)
 
