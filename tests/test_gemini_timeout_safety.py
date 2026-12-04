@@ -50,7 +50,7 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertNotIn("error_message", source)
 
     def test_kids_request_logs_do_not_include_prompt_or_model_output(self):
-        source, _ = self.function_source("generate_kids_activity_async")
+        source, node = self.function_source("generate_kids_activity_async")
         self.assertIn("Kids Gemini request started", source)
         self.assertIn("Kids Gemini request failed", source)
         self.assertIn("Kids Gemini request succeeded", source)
