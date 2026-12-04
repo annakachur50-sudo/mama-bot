@@ -132,7 +132,8 @@ class CareSourceSyntaxTests(unittest.TestCase):
     def test_shared_gemini_http_timeout_and_care_model_fallback(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / "main.py").read_text(encoding="utf-8")
-        self.assertIn('"timeout": 120000', source)
+        self.assertIn("GEMINI_REQUEST_TIMEOUT_MS = 35000", source)
+        self.assertIn("GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0", source)
         self.assertIn('os.getenv("CARE_GEMINI_MODEL", GEMINI_MODEL)', source)
 
 
@@ -189,13 +190,14 @@ class CareSourceSyntaxTests(unittest.TestCase):
             "elapsed_ms=%s",
             "exception_type=%s",
             "http_status=%s",
-            "error_message.replace(GOOGLE_API_KEY, \"[REDACTED_API_KEY]\")",
             "request_kind = \"voice\" if voice_file_id is not None else \"text\"",
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, handler)
         self.assertNotIn("prompt=%s", handler)
         self.assertNotIn("request_contents=%s", handler)
+        self.assertNotIn("error_message", handler)
+        self.assertNotIn("str(error)", handler)
 
 
 class CarePhotoFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
