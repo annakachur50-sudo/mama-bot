@@ -173,7 +173,7 @@ class HttpxTimeoutAndCancellationRuntimeTests(unittest.IsolatedAsyncioTestCase):
         short_request = short_sync.build_request("GET", "https://example.test")
         paid_request = paid_sync.build_request("GET", "https://example.test")
         self.assertEqual(short_request.extensions["timeout"], {"connect": 20.0, "read": 35.0, "write": 10.0, "pool": 5.0})
-        self.assertEqual(paid_request.extensions["timeout"], {"connect": 15.0, "read": 150.0, "write": 30.0, "pool": 10.0})
+        self.assertEqual(paid_request.extensions["timeout"], {"connect": 20.0, "read": 150.0, "write": 30.0, "pool": 10.0})
         short_sync.close()
         paid_sync.close()
 
