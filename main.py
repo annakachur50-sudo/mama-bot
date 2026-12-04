@@ -434,14 +434,14 @@ GEMINI_READ_TIMEOUT_SECONDS = 35.0
 GEMINI_WRITE_TIMEOUT_SECONDS = 10.0
 GEMINI_POOL_TIMEOUT_SECONDS = 5.0
 GEMINI_REQUEST_TIMEOUT_MS = 35000
-GEMINI_TOTAL_TIMEOUT_SECONDS = 75.0
+GEMINI_TOTAL_TIMEOUT_SECONDS = 105.0
 
 PAID_GEMINI_CONNECT_TIMEOUT_SECONDS = 20.0
 PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0
 PAID_GEMINI_WRITE_TIMEOUT_SECONDS = 30.0
 PAID_GEMINI_POOL_TIMEOUT_SECONDS = 10.0
 PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000
-PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0
+PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 220.0
 
 GEMINI_CONNECT_MAX_ATTEMPTS = 3
 GEMINI_CONNECT_RETRY_DELAYS_SECONDS = (1.0, 3.0)
@@ -2128,7 +2128,7 @@ async def generate_kids_activity_with_timeout(
     ages: list[dict],
     previous: str | None = None,
     category: tuple[str, str, str] | None = None,
-    timeout_seconds: float = 75,
+    timeout_seconds: float = 105,
 ) -> str:
     """Run the cancellable async SDK request; wait_for cancels the request on timeout."""
     started = time.monotonic()
@@ -2154,7 +2154,7 @@ async def kids_activity_for_age(age: dict, user_id: int | None = None) -> str:
     category = kids_next_activity_category(user_id, context, [age])
     try:
         activity = await generate_kids_activity_with_timeout(
-            [age], previous, category, timeout_seconds=75
+            [age], previous, category, timeout_seconds=105
         )
         if not activity:
             raise ValueError("Gemini returned an empty activity")
@@ -2187,7 +2187,7 @@ async def kids_joint_activity(ages: list[dict], user_id: int | None = None) -> s
     category = kids_next_activity_category(user_id, "all", ages)
     try:
         activity = await generate_kids_activity_with_timeout(
-            ages, previous, category, timeout_seconds=75
+            ages, previous, category, timeout_seconds=105
         )
         if not activity:
             raise ValueError("Gemini returned an empty joint activity")
