@@ -33,7 +33,8 @@ class CareSourceSyntaxTests(unittest.TestCase):
         self.assertNotIn("logger.exception(", source)
         self.assertNotIn('logger.debug("Telegram rejected care message deletion: %s", error)', source)
         self.assertNotIn('logger.debug("Could not delete care step message: %s", error)', source)
-        self.assertIn("timeout=160", source)
+        self.assertIn("CARE_GEMINI_TOTAL_TIMEOUT_SECONDS = 220.0", source)
+        self.assertIn("timeout=CARE_GEMINI_TOTAL_TIMEOUT_SECONDS", source)
 
     def test_care_inline_step_messages_are_deleted_on_transitions(self):
         root = Path(__file__).resolve().parents[1]
