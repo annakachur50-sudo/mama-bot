@@ -4008,8 +4008,8 @@ async def answer_with_gemini(
                     if GOOGLE_API_KEY:
                         error_message = error_message.replace(GOOGLE_API_KEY, "[REDACTED_API_KEY]")
                     error_message = re.sub(
-                        r"(?i)(api[_ -]?key|authorization|bearer)(\\s*[:=]\\s*)[^\\s,;]+",
-                        r"\\1\\2[REDACTED]",
+                        r"(?i)(api[_ -]?key|authorization|bearer)(\s*[:=]\s*)[^\s,;]+",
+                        r"\1\2[REDACTED]",
                         str(error_message),
                     )[:500]
                     logger.error(
