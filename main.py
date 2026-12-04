@@ -429,12 +429,12 @@ if not GOOGLE_API_KEY:
 
 # Short, cancellable budgets are intentionally limited to free interactive
 # chat and Kids generation. Paid image/style workflows use a separate client.
-GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0
+GEMINI_CONNECT_TIMEOUT_SECONDS = 20.0
 GEMINI_READ_TIMEOUT_SECONDS = 35.0
 GEMINI_WRITE_TIMEOUT_SECONDS = 10.0
 GEMINI_POOL_TIMEOUT_SECONDS = 5.0
 GEMINI_REQUEST_TIMEOUT_MS = 35000
-GEMINI_TOTAL_TIMEOUT_SECONDS = 40.0
+GEMINI_TOTAL_TIMEOUT_SECONDS = 75.0
 
 PAID_GEMINI_CONNECT_TIMEOUT_SECONDS = 15.0
 PAID_GEMINI_READ_TIMEOUT_SECONDS = 150.0
@@ -442,6 +442,9 @@ PAID_GEMINI_WRITE_TIMEOUT_SECONDS = 30.0
 PAID_GEMINI_POOL_TIMEOUT_SECONDS = 10.0
 PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000
 PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0
+
+GEMINI_CONNECT_MAX_ATTEMPTS = 3
+GEMINI_CONNECT_RETRY_DELAYS_SECONDS = (1.0, 3.0)
 
 
 def _gemini_httpx_timeout() -> httpx.Timeout:
@@ -462,19 +465,83 @@ def _gemini_paid_httpx_timeout() -> httpx.Timeout:
     )
 
 
-class _GeminiTimeoutSyncClient(httpx.Client):
+class _GeminiRetrySyncClient(httpx.Client):
+    def __init__(self, *args, retry_scope="chat/kids", **kwargs):
+        self._retry_scope = retry_scope
+        super().__init__(*args, **kwargs)
+
+    def send(self, request, *args, **kwargs):
+        for attempt in range(1, GEMINI_CONNECT_MAX_ATTEMPTS + 1):
+            started_at = time.monotonic()
+            try:
+                response = super().send(request, *args, **kwargs)
+            except Exception as error:
+                elapsed_ms = int((time.monotonic() - started_at) * 1000)
+                logger.warning(
+                    "Gemini HTTP attempt failed: scope=%s attempt=%s elapsed_ms=%s exception_type=%s",
+                    self._retry_scope, attempt, elapsed_ms, type(error).__name__,
+                )
+                if not isinstance(error, (httpx.ConnectTimeout, httpx.ConnectError)):
+                    raise
+                if attempt >= GEMINI_CONNECT_MAX_ATTEMPTS:
+                    raise
+                time.sleep(GEMINI_CONNECT_RETRY_DELAYS_SECONDS[attempt - 1])
+            else:
+                logger.info(
+                    "Gemini HTTP attempt completed: scope=%s attempt=%s elapsed_ms=%s",
+                    self._retry_scope, attempt,
+                    int((time.monotonic() - started_at) * 1000),
+                )
+                return response
+
+
+class _GeminiRetryAsyncClient(httpx.AsyncClient):
+    def __init__(self, *args, retry_scope="chat/kids", **kwargs):
+        self._retry_scope = retry_scope
+        super().__init__(*args, **kwargs)
+
+    async def send(self, request, *args, **kwargs):
+        for attempt in range(1, GEMINI_CONNECT_MAX_ATTEMPTS + 1):
+            started_at = time.monotonic()
+            try:
+                response = await super().send(request, *args, **kwargs)
+            except Exception as error:
+                elapsed_ms = int((time.monotonic() - started_at) * 1000)
+                logger.warning(
+                    "Gemini HTTP attempt failed: scope=%s attempt=%s elapsed_ms=%s exception_type=%s",
+                    self._retry_scope, attempt, elapsed_ms, type(error).__name__,
+                )
+                if not isinstance(error, (httpx.ConnectTimeout, httpx.ConnectError)):
+                    raise
+                if attempt >= GEMINI_CONNECT_MAX_ATTEMPTS:
+                    raise
+                await asyncio.sleep(GEMINI_CONNECT_RETRY_DELAYS_SECONDS[attempt - 1])
+            else:
+                logger.info(
+                    "Gemini HTTP attempt completed: scope=%s attempt=%s elapsed_ms=%s",
+                    self._retry_scope, attempt,
+                    int((time.monotonic() - started_at) * 1000),
+                )
+                return response
+
+
+class _GeminiTimeoutSyncClient(_GeminiRetrySyncClient):
     def build_request(self, *args, **kwargs):
         kwargs["timeout"] = _gemini_httpx_timeout()
         return super().build_request(*args, **kwargs)
 
 
-class _GeminiTimeoutAsyncClient(httpx.AsyncClient):
+class _GeminiTimeoutAsyncClient(_GeminiRetryAsyncClient):
     def build_request(self, *args, **kwargs):
         kwargs["timeout"] = _gemini_httpx_timeout()
         return super().build_request(*args, **kwargs)
 
 
-class _GeminiPaidTimeoutSyncClient(httpx.Client):
+class _GeminiPaidTimeoutSyncClient(_GeminiRetrySyncClient):
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("retry_scope", "care/stylist")
+        super().__init__(*args, **kwargs)
+
     def build_request(self, *args, **kwargs):
         kwargs["timeout"] = _gemini_paid_httpx_timeout()
         return super().build_request(*args, **kwargs)
@@ -486,8 +553,8 @@ client = genai.Client(
         base_url="https://api.proxyapi.ru/google",
         timeout=GEMINI_REQUEST_TIMEOUT_MS,
         retry_options=types.HttpRetryOptions(attempts=1),
-        httpx_client=_GeminiTimeoutSyncClient(),
-        httpx_async_client=_GeminiTimeoutAsyncClient(),
+        httpx_client=_GeminiTimeoutSyncClient(retry_scope="chat"),
+        httpx_async_client=_GeminiTimeoutAsyncClient(retry_scope="chat/kids"),
     ),
 )
 # Paid workflows retain a much longer response window without weakening the
@@ -2061,7 +2128,7 @@ async def generate_kids_activity_with_timeout(
     ages: list[dict],
     previous: str | None = None,
     category: tuple[str, str, str] | None = None,
-    timeout_seconds: float = 40,
+    timeout_seconds: float = 75,
 ) -> str:
     """Run the cancellable async SDK request; wait_for cancels the request on timeout."""
     started = time.monotonic()
@@ -2087,7 +2154,7 @@ async def kids_activity_for_age(age: dict, user_id: int | None = None) -> str:
     category = kids_next_activity_category(user_id, context, [age])
     try:
         activity = await generate_kids_activity_with_timeout(
-            [age], previous, category, timeout_seconds=40
+            [age], previous, category, timeout_seconds=75
         )
         if not activity:
             raise ValueError("Gemini returned an empty activity")
@@ -2120,7 +2187,7 @@ async def kids_joint_activity(ages: list[dict], user_id: int | None = None) -> s
     category = kids_next_activity_category(user_id, "all", ages)
     try:
         activity = await generate_kids_activity_with_timeout(
-            ages, previous, category, timeout_seconds=40
+            ages, previous, category, timeout_seconds=75
         )
         if not activity:
             raise ValueError("Gemini returned an empty joint activity")
