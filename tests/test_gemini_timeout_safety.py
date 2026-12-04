@@ -63,8 +63,8 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
             "PAID_GEMINI_REQUEST_TIMEOUT_MS = 150000",
             "PAID_GEMINI_TOTAL_TIMEOUT_SECONDS = 160.0",
             "types.HttpRetryOptions(attempts=1)",
-            "httpx_client=_GeminiTimeoutSyncClient(retry_scope="chat")",
-            "httpx_async_client=_GeminiTimeoutAsyncClient(retry_scope="chat/kids")",
+            'httpx_client=_GeminiTimeoutSyncClient(retry_scope="chat")',
+            'httpx_async_client=_GeminiTimeoutAsyncClient(retry_scope="chat/kids")',
             "httpx_client=_GeminiPaidTimeoutSyncClient()",
             "configure_care_handlers(bot, paid_client",
         ):
