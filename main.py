@@ -1866,7 +1866,7 @@ def kids_activity_answer_error(activity: str) -> str | None:
     return None
 
 
-def generate_kids_activity_sync(
+async def generate_kids_activity_async(
     ages: list[dict],
     previous: str | None = None,
     category: tuple[str, str, str] | None = None,
@@ -1941,10 +1941,43 @@ def generate_kids_activity_sync(
                 "Отгадка — одно утвердительное предложение до 15 слов, без альтернатив, сомнений, скобок "
                 "и запрещённых формулировок. Верни только готовую игру."
             )
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=attempt_prompt,
-            config=types.GenerateContentConfig(temperature=0.4 if attempt else 0.7),
+        request_started = time.monotonic()
+        logger.info(
+            "Kids Gemini request started: model=%s attempt=%s",
+            GEMINI_MODEL,
+            attempt + 1,
+        )
+        try:
+            response = await client.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=attempt_prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.4 if attempt else 0.7,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                ),
+            )
+        except asyncio.CancelledError:
+            logger.warning(
+                "Kids Gemini request cancelled: model=%s attempt=%s elapsed_ms=%s",
+                GEMINI_MODEL,
+                attempt + 1,
+                int((time.monotonic() - request_started) * 1000),
+            )
+            raise
+        except Exception as error:
+            logger.error(
+                "Kids Gemini request failed: model=%s attempt=%s elapsed_ms=%s exception_type=%s",
+                GEMINI_MODEL,
+                attempt + 1,
+                int((time.monotonic() - request_started) * 1000),
+                type(error).__name__,
+            )
+            raise
+        logger.info(
+            "Kids Gemini request succeeded: model=%s attempt=%s elapsed_ms=%s",
+            GEMINI_MODEL,
+            attempt + 1,
+            int((time.monotonic() - request_started) * 1000),
         )
         activity = (response.text or "").strip()
         last_error = kids_activity_answer_error(activity)
@@ -1957,15 +1990,37 @@ def generate_kids_activity_sync(
     )
 
 
+async def generate_kids_activity_with_timeout(
+    ages: list[dict],
+    previous: str | None = None,
+    category: tuple[str, str, str] | None = None,
+    timeout_seconds: float = 50,
+) -> str:
+    """Run the cancellable async SDK request; wait_for cancels the request on timeout."""
+    started = time.monotonic()
+    try:
+        return await asyncio.wait_for(
+            generate_kids_activity_async(ages, previous, category),
+            timeout=timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        logger.error(
+            "Kids Gemini generation timed out: model=%s timeout_seconds=%s elapsed_ms=%s",
+            GEMINI_MODEL,
+            timeout_seconds,
+            int((time.monotonic() - started) * 1000),
+        )
+        raise
+
+
 async def kids_activity_for_age(age: dict, user_id: int | None = None) -> str:
     context_key = kids_activity_context_key(user_id, [age]) if user_id is not None else None
     context = context_key[1] if context_key else f"child:{int(age['child_number'])}"
     previous = kids_last_activities.get(context_key) if context_key is not None else None
     category = kids_next_activity_category(user_id, context, [age])
     try:
-        activity = await asyncio.wait_for(
-            asyncio.to_thread(generate_kids_activity_sync, [age], previous, category),
-            timeout=35,
+        activity = await generate_kids_activity_with_timeout(
+            [age], previous, category, timeout_seconds=50
         )
         if not activity:
             raise ValueError("Gemini returned an empty activity")
@@ -1997,9 +2052,8 @@ async def kids_joint_activity(ages: list[dict], user_id: int | None = None) -> s
     previous = kids_last_activities.get(context_key) if context_key is not None else None
     category = kids_next_activity_category(user_id, "all", ages)
     try:
-        activity = await asyncio.wait_for(
-            asyncio.to_thread(generate_kids_activity_sync, ages, previous, category),
-            timeout=35,
+        activity = await generate_kids_activity_with_timeout(
+            ages, previous, category, timeout_seconds=50
         )
         if not activity:
             raise ValueError("Gemini returned an empty joint activity")
