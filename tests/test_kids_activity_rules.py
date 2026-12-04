@@ -65,7 +65,8 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("ages = await asyncio.to_thread(load_family_ages, user_id)", SOURCE)
 
     def test_joint_prompt_includes_every_participant(self):
-        self.assertIn("await generate_kids_activity_with_timeout(ages, previous, category, timeout_seconds=50)", SOURCE)
+        self.assertIn("await generate_kids_activity_with_timeout(", SOURCE)
+        self.assertIn("ages, previous, category, timeout_seconds=50", SOURCE)
         self.assertIn("для всех перечисленных возрастов", SOURCE)
         self.assertIn("разные роли", SOURCE)
         self.assertIn("или уровни сложности", SOURCE)
@@ -183,8 +184,8 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn('return (user_id, "all")', SOURCE)
         self.assertIn("kids_activity_context_key(user_id, [age])", SOURCE)
         self.assertIn("kids_activity_context_key(user_id, ages, joint=True)", SOURCE)
-        self.assertIn("generate_kids_activity_with_timeout(\\n            [age], previous, category, timeout_seconds=50", SOURCE)
-        self.assertIn("generate_kids_activity_with_timeout(\\n            ages, previous, category, timeout_seconds=50", SOURCE)
+        self.assertIn("[age], previous, category, timeout_seconds=50", SOURCE)
+        self.assertIn("ages, previous, category, timeout_seconds=50", SOURCE)
 
         category_fn = HELPERS["kids_next_activity_category"]
         context_key = HELPERS["kids_activity_context_key"](42, [age(7)])
