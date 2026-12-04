@@ -558,8 +558,8 @@ client = genai.Client(
     ),
 )
 # Paid workflows retain a much longer response window without weakening the
-# short timeout/cancellation policy used by chat and Kids. One attempt avoids
-# accidental duplicate billable generations after an ambiguous network error.
+# short timeout/cancellation policy used by chat and Kids. Retries are restricted
+# to connection-establishment failures; ambiguous post-connect failures are never replayed.
 paid_client = genai.Client(
     api_key=GOOGLE_API_KEY,
     http_options=types.HttpOptions(
