@@ -3704,15 +3704,14 @@ def personalized_system_prompt(
 
     return f"{SYSTEM_PROMPT}\n{rules}"
 
-def generate_reply(
+async def generate_reply(
     contents: list[types.Content],
     user_name: str | None = None,
     support_mode: bool = False,
     scenario_instruction: str | None = None,
 ) -> str:
-    # Повторные попытки выполняются в answer_with_gemini, поэтому здесь
-    # не создаём ещё один вложенный цикл, который надолго задерживает ответ.
-    response = client.models.generate_content(
+    """Use the async SDK so timeout and task cancellation stop the HTTP request."""
+    response = await client.aio.models.generate_content(
         model=GEMINI_MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
@@ -4061,8 +4060,7 @@ async def answer_with_gemini(
                 )
                 try:
                     reply = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            generate_reply,
+                        generate_reply(
                             request_contents,
                             user_names.get(user_id),
                             support_mode,
