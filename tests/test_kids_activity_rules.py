@@ -249,7 +249,7 @@ class KidsAgeRulesTests(unittest.TestCase):
 
     def test_game_html_is_escaped_before_controlled_formatting(self):
         start = SOURCE.index("def format_kids_activity_html(")
-        end = SOURCE.index("\n\ndef generate_kids_activity_sync(", start)
+        end = SOURCE.index("\n\nasync def generate_kids_activity_with_timeout(", start)
         formatter = SOURCE[start:end]
         self.assertIn("html.escape(line, quote=False)", formatter)
         self.assertIn('escaped_line = f"<b>{escaped_line}</b>"', formatter)
@@ -340,7 +340,7 @@ class KidsAgeRulesTests(unittest.TestCase):
     def test_kids_messages_use_html_parse_mode_and_controlled_spoiler(self):
         self.assertIn("parse_mode=ParseMode.HTML", SOURCE)
         start = SOURCE.index("def format_kids_activity_html(")
-        end = SOURCE.index("\n\ndef generate_kids_activity_sync(", start)
+        end = SOURCE.index("\n\nasync def generate_kids_activity_with_timeout(", start)
         formatter = SOURCE[start:end]
         self.assertIn("html.escape(answer, quote=False)", formatter)
         self.assertIn("<tg-spoiler>{escaped_answer}</tg-spoiler>", formatter)
