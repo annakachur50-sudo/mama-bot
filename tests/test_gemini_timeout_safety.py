@@ -64,6 +64,7 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         source, _ = self.function_source("answer_with_gemini")
         self.assertIn("for attempt in range(1):", source)
         self.assertIn("timeout=GEMINI_TOTAL_TIMEOUT_SECONDS", source)
+        self.assertNotIn("asyncio.to_thread", source)
         self.assertNotIn("await asyncio.sleep(2)", source)
         self.assertNotIn("message=%s", source)
         self.assertNotIn("logger.exception(", source)
@@ -71,6 +72,12 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
     def test_kids_generation_does_not_retry_invalid_content(self):
         source, _ = self.function_source("generate_kids_activity_async")
         self.assertIn("for attempt in range(1):", source)
+
+    def test_main_reply_uses_async_sdk_for_real_cancellation(self):
+        source, node = self.function_source("generate_reply")
+        self.assertIsInstance(node, ast.AsyncFunctionDef)
+        self.assertIn("await client.aio.models.generate_content", source)
+        self.assertNotIn("client.models.generate_content", source)
 
     def test_kids_request_logs_do_not_include_prompt_or_model_output(self):
         source, node = self.function_source("generate_kids_activity_async")
