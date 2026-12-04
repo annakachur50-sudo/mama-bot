@@ -43,11 +43,34 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
     def test_kids_timeout_is_explicit_and_logs_only_safe_metadata(self):
         source, node = self.function_source("generate_kids_activity_with_timeout")
         self.assertIn("asyncio.wait_for", source)
-        self.assertIn("timeout_seconds: float = 50", source)
+        self.assertIn("timeout_seconds: float = 40", source)
         self.assertIn("Kids Gemini generation timed out", source)
         self.assertIn("elapsed_ms=%s", source)
         self.assertNotIn("attempt_prompt", source)
         self.assertNotIn("error_message", source)
+
+    def test_global_http_timeouts_and_sdk_retry_are_bounded(self):
+        self.assertIn("GEMINI_CONNECT_TIMEOUT_SECONDS = 7.0", self.source)
+        self.assertIn("GEMINI_READ_TIMEOUT_SECONDS = 35.0", self.source)
+        self.assertIn("GEMINI_WRITE_TIMEOUT_SECONDS = 10.0", self.source)
+        self.assertIn("GEMINI_POOL_TIMEOUT_SECONDS = 5.0", self.source)
+        self.assertIn("GEMINI_REQUEST_TIMEOUT_MS = 35000", self.source)
+        self.assertIn("GEMINI_TOTAL_TIMEOUT_SECONDS = 40.0", self.source)
+        self.assertIn("types.HttpRetryOptions(attempts=1)", self.source)
+        self.assertIn("httpx_client=_GeminiTimeoutSyncClient()", self.source)
+        self.assertIn("httpx_async_client=_GeminiTimeoutAsyncClient()", self.source)
+
+    def test_main_gemini_path_has_one_attempt_and_no_raw_exception_logging(self):
+        source, _ = self.function_source("answer_with_gemini")
+        self.assertIn("for attempt in range(1):", source)
+        self.assertIn("timeout=GEMINI_TOTAL_TIMEOUT_SECONDS", source)
+        self.assertNotIn("await asyncio.sleep(2)", source)
+        self.assertNotIn("message=%s", source)
+        self.assertNotIn("logger.exception(", source)
+
+    def test_kids_generation_does_not_retry_invalid_content(self):
+        source, _ = self.function_source("generate_kids_activity_async")
+        self.assertIn("for attempt in range(1):", source)
 
     def test_kids_request_logs_do_not_include_prompt_or_model_output(self):
         source, node = self.function_source("generate_kids_activity_async")
