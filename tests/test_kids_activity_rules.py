@@ -184,8 +184,8 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn('return (user_id, "all")', SOURCE)
         self.assertIn("kids_activity_context_key(user_id, [age])", SOURCE)
         self.assertIn("kids_activity_context_key(user_id, ages, joint=True)", SOURCE)
-        self.assertIn("[age], previous, category, timeout_seconds=105", SOURCE)
-        self.assertIn("ages, previous, category, timeout_seconds=105", SOURCE)
+        self.assertIn("[age], previous, category, timeout_seconds=70", SOURCE)
+        self.assertIn("ages, previous, category, timeout_seconds=70", SOURCE)
 
         category_fn = HELPERS["kids_next_activity_category"]
         context_key = HELPERS["kids_activity_context_key"](42, [age(7)])
