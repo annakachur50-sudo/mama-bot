@@ -152,14 +152,14 @@ class CareSourceSyntaxTests(unittest.TestCase):
         care_source = (root / "handlers_care.py").read_text(encoding="utf-8")
 
         radiance_start = main_source.index("def analyze_radiance_photo_sync(")
-        radiance_end = main_source.index("\\ndef radiance_result_html(", radiance_start)
+        radiance_end = main_source.index("def radiance_result_html(", radiance_start)
         radiance_photo = main_source[radiance_start:radiance_end]
         self.assertIn("client.models.generate_content(", radiance_photo)
         self.assertIn("httpx_client=_GeminiTimeoutSyncClient(", main_source)
         self.assertIn("httpx_async_client=_GeminiTimeoutAsyncClient(", main_source)
 
         wardrobe_start = main_source.index("def generate_wardrobe_outfits_sync(")
-        wardrobe_end = main_source.index("\\ndef radiance_menu_keyboard(", wardrobe_start)
+        wardrobe_end = main_source.index("def radiance_menu_keyboard(", wardrobe_start)
         wardrobe = main_source[wardrobe_start:wardrobe_end]
         self.assertIn("paid_client.models.generate_content(", wardrobe)
 
