@@ -39,7 +39,7 @@ from payments import (
 
 logger = logging.getLogger("telegram-gemini-bot.care")
 care_router = Router(name="care")
-CARE_GEMINI_TOTAL_TIMEOUT_SECONDS = 220.0
+CARE_GEMINI_TOTAL_TIMEOUT_SECONDS = 185.0
 
 _bot = None
 _client = None
