@@ -550,7 +550,8 @@ class _GeminiPaidTimeoutSyncClient(_GeminiRetrySyncClient):
 client = genai.Client(
     api_key=GOOGLE_API_KEY,
     http_options=types.HttpOptions(
-        base_url="https://api.proxyapi.ru/google",
+        base_url="https://api.proxyapi.ru",
+        api_version="v1beta",
         timeout=GEMINI_REQUEST_TIMEOUT_MS,
         retry_options=types.HttpRetryOptions(attempts=1),
         httpx_client=_GeminiTimeoutSyncClient(retry_scope="chat"),
@@ -563,7 +564,8 @@ client = genai.Client(
 paid_client = genai.Client(
     api_key=GOOGLE_API_KEY,
     http_options=types.HttpOptions(
-        base_url="https://api.proxyapi.ru/google",
+        base_url="https://api.proxyapi.ru",
+        api_version="v1beta",
         timeout=PAID_GEMINI_REQUEST_TIMEOUT_MS,
         retry_options=types.HttpRetryOptions(attempts=1),
         httpx_client=_GeminiPaidTimeoutSyncClient(),
