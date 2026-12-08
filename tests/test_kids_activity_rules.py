@@ -167,7 +167,13 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("обязательно заключи эту реплику в «ёлочки»", prompt)
         self.assertIn("Не используй Markdown или HTML-теги", prompt)
         self.assertIn("Для подростка 13–15 лет", prompt)
-        self.assertIn("детективная загадка с логичной разгадкой", prompt)
+        self.assertIn("мини-квиз с ровно 4 вариантами ответа A–Г", prompt)
+        self.assertIn("задача на внимание", prompt)
+        self.assertIn("парадокс", prompt)
+        self.assertIn("шифр или код", prompt)
+        self.assertIn("«Правда или вымысел»", prompt)
+        self.assertIn("не повторяй сценарии про архитектора", prompt)
+        self.assertIn("не раскрывай ответ рядом с ним", prompt)
         self.assertIn("Не предлагай малышовые игры по умолчанию", prompt)
         for category in (
             "🧠 Подумать и разгадать", "🎨 Придумать и создать",
@@ -255,6 +261,7 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("html.escape(line, quote=False)", formatter)
         self.assertIn('escaped_line = f"<b>{escaped_line}</b>"', formatter)
         self.assertIn("<tg-spoiler>{escaped_answer}</tg-spoiler>", formatter)
+        self.assertIn("Спойлер / Ответ", formatter)
         self.assertIn("«<b>", formatter)
 
     def test_radiance_result_has_retry_and_home_navigation(self):
