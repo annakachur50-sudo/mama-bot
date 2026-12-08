@@ -280,12 +280,12 @@ class KidsAgeRulesTests(unittest.TestCase):
         end = SOURCE.index("\n\nasync def kids_activity_for_age(", start)
         prompt = SOURCE[start:end]
         self.assertIn("последний непустой абзац строго в формате", prompt)
-        self.assertIn("ниже этого абзаца", prompt)
+        self.assertIn("Никакого ответа, объяснения правильного варианта или спойлера выше этого абзаца", prompt)
         self.assertIn("фактов без внешних предположений", prompt)
-        self.assertIn("максимум 15 слов", prompt)
-        self.assertIn("В отгадке запрещены слова и конструкции", prompt)
+        self.assertIn("максимум 20 слов", prompt)
+        self.assertIn("В ответе запрещены слова и конструкции", prompt)
         self.assertIn("Перед ответом проверь логическую согласованность", prompt)
-        self.assertIn("Для занятия без загадки или логической задачи отгадку НЕ добавляй", prompt)
+        self.assertIn("Для парадокса, открытого обсуждения или творческого задания без единственного ответа", prompt)
 
     def test_spoiler_answer_escapes_html_sensitive_characters(self):
         formatter_node = next(
