@@ -279,7 +279,8 @@ class KidsAgeRulesTests(unittest.TestCase):
         start = SOURCE.index("async def generate_kids_activity_async(")
         end = SOURCE.index("\n\nasync def kids_activity_for_age(", start)
         prompt = SOURCE[start:end]
-        self.assertIn("условие, в котором достаточно фактов для одного проверяемого ответа", prompt)
+        self.assertIn("последний непустой абзац строго в формате", prompt)
+        self.assertIn("ниже этого абзаца", prompt)
         self.assertIn("фактов без внешних предположений", prompt)
         self.assertIn("максимум 15 слов", prompt)
         self.assertIn("В отгадке запрещены слова и конструкции", prompt)
