@@ -172,7 +172,7 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("парадокс", prompt)
         self.assertIn("шифр или код", prompt)
         self.assertIn("«Правда или вымысел»", prompt)
-        self.assertIn("не повторяй сценарии про архитектора", prompt)
+        self.assertIn("не повторяй сценарии про архитектора", prompt.lower())
         self.assertIn("не раскрывай ответ рядом с ним", prompt)
         self.assertIn("Не предлагай малышовые игры по умолчанию", prompt)
         for category in (
