@@ -167,7 +167,13 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("обязательно заключи эту реплику в «ёлочки»", prompt)
         self.assertIn("Не используй Markdown или HTML-теги", prompt)
         self.assertIn("Для подростка 13–15 лет", prompt)
-        self.assertIn("детективная загадка с логичной разгадкой", prompt)
+        self.assertIn("мини-квиз с ровно 4 вариантами ответа A–Г", prompt)
+        self.assertIn("задача на внимание", prompt)
+        self.assertIn("парадокс", prompt)
+        self.assertIn("шифр или код", prompt)
+        self.assertIn("«Правда или вымысел»", prompt)
+        self.assertIn("не повторяй сценарии про архитектора", prompt.lower())
+        self.assertIn("не раскрывай ответ рядом с ним", prompt)
         self.assertIn("Не предлагай малышовые игры по умолчанию", prompt)
         for category in (
             "🧠 Подумать и разгадать", "🎨 Придумать и создать",
@@ -255,6 +261,7 @@ class KidsAgeRulesTests(unittest.TestCase):
         self.assertIn("html.escape(line, quote=False)", formatter)
         self.assertIn('escaped_line = f"<b>{escaped_line}</b>"', formatter)
         self.assertIn("<tg-spoiler>{escaped_answer}</tg-spoiler>", formatter)
+        self.assertIn("Спойлер / Ответ", formatter)
         self.assertIn("«<b>", formatter)
 
     def test_radiance_result_has_retry_and_home_navigation(self):
@@ -272,12 +279,13 @@ class KidsAgeRulesTests(unittest.TestCase):
         start = SOURCE.index("async def generate_kids_activity_async(")
         end = SOURCE.index("\n\nasync def kids_activity_for_age(", start)
         prompt = SOURCE[start:end]
-        self.assertIn("условие, в котором достаточно фактов для одного проверяемого ответа", prompt)
+        self.assertIn("последний непустой абзац строго в формате", prompt)
+        self.assertIn("Никакого ответа, объяснения правильного варианта или спойлера выше этого абзаца", prompt)
         self.assertIn("фактов без внешних предположений", prompt)
-        self.assertIn("максимум 15 слов", prompt)
-        self.assertIn("В отгадке запрещены слова и конструкции", prompt)
+        self.assertIn("максимум 20 слов", prompt)
+        self.assertIn("В ответе запрещены слова и конструкции", prompt)
         self.assertIn("Перед ответом проверь логическую согласованность", prompt)
-        self.assertIn("Для занятия без загадки или логической задачи отгадку НЕ добавляй", prompt)
+        self.assertIn("Для парадокса, открытого обсуждения или творческого задания без единственного ответа", prompt)
 
     def test_spoiler_answer_escapes_html_sensitive_characters(self):
         formatter_node = next(
