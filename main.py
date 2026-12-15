@@ -2111,7 +2111,7 @@ class KidsActivityValidationError(ValueError):
 
 
 def kids_activity_answer_error(activity: str) -> str | None:
-    """Return a validation reason for a malformed riddle answer; leave ordinary games alone."""
+    """Validate the spoiler block and the structure of answerable quiz/puzzle cards."""
     lines = [line.strip() for line in (activity or "").splitlines() if line.strip()]
     answer_indexes = [
         index for index, line in enumerate(lines)
@@ -2124,6 +2124,10 @@ def kids_activity_answer_error(activity: str) -> str | None:
     ))
     if not answer_indexes:
         return "для задания отсутствует блок спойлера с ответом" if looks_like_riddle else None
+    if re.search(r"мини-?квиз|викторин", activity or "", flags=re.IGNORECASE):
+        option_markers = re.findall(r"(?<!\\w)[A-DА-Г]\\s*[).]", activity or "", flags=re.IGNORECASE)
+        if len(option_markers) != 4:
+            return "в мини-квизе должно быть ровно четыре варианта ответа A–Г"
     if len(answer_indexes) != 1:
         return "должен быть ровно один блок отгадки"
     index = answer_indexes[0]
@@ -2305,7 +2309,7 @@ async def generate_kids_activity_async(
         if last_error is None:
             return activity
     raise KidsActivityValidationError(
-        "Gemini не смогла создать загадку с короткой однозначной отгадкой"
+        "Gemini не смогла создать карточку с готовым заданием и корректным скрытым ответом"
     )
 
 
