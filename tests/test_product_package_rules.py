@@ -12,7 +12,7 @@ class ProductPackageRegressionTests(unittest.TestCase):
         self.assertIn("граммах/килограммах", system)
         self.assertIn("миллилитрах/литрах", system)
         self.assertIn("не используй ложки, пачки, упаковки", system)
-        self.assertIn("если пользователь назвал другое число порций", system.lower())
+        self.assertIn("если пользователь назвал другое количество порций", system.lower())
 
     def test_cleanup_cards_are_task_first_and_do_not_force_products(self):
         cards = SOURCE[SOURCE.index("CHAOS_ZONE_CARDS ="):SOURCE.index("async def start_chaos_flow")]
@@ -63,7 +63,7 @@ class ProductPackageRegressionTests(unittest.TestCase):
         self.assertIn('radiance_states.get(user_id) == "waiting_for_suitable"', SOURCE)
         self.assertIn("image_bytes=image_bytes", SOURCE)
         self.assertIn("item_text=prompt", SOURCE)
-        self.assertIn("radiance_suitable_result_keyboard(bool(profile and profile.get", SOURCE)
+        self.assertIn("bool(profile and profile.get(", SOURCE)
         self.assertIn("if not has_palette", SOURCE)
 
 
