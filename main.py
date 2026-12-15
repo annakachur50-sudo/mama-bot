@@ -2761,6 +2761,10 @@ async def show_radiance_locked_card(callback: CallbackQuery, state: FSMContext) 
     if feature == "care":
         await start_care_checkout(callback, state)
         return
+    if feature == "suitable":
+        await callback.answer()
+        await start_radiance_suitable(callback.message, callback.from_user.id)
+        return
     await callback.answer()
     card = RADIANCE_LOCKED_CARDS.get(feature)
     if card is not None:
