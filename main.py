@@ -2125,7 +2125,7 @@ def kids_activity_answer_error(activity: str) -> str | None:
     if not answer_indexes:
         return "для задания отсутствует блок спойлера с ответом" if looks_like_riddle else None
     if re.search(r"мини-?квиз|викторин", activity or "", flags=re.IGNORECASE):
-        option_markers = re.findall(r"(?<!\\w)[A-DА-Г]\\s*[).]", activity or "", flags=re.IGNORECASE)
+        option_markers = re.findall(r"(?<!\w)[A-DА-Г]\s*[).]", activity or "", flags=re.IGNORECASE)
         if len(option_markers) != 4:
             return "в мини-квизе должно быть ровно четыре варианта ответа A–Г"
     if len(answer_indexes) != 1:
