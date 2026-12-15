@@ -43,6 +43,7 @@ class ProductPackageRegressionTests(unittest.TestCase):
         ):
             self.assertIn(phrase, prompt.lower())
         self.assertIn("💡 Спойлер / Ответ для мамы", prompt)
+        self.assertIn("в мини-квизе должно быть ровно четыре варианта ответа A–Г", SOURCE)
         self.assertIn("kids_joint_activity_fallback(ages)", SOURCE)
         self.assertIn("семейный раунд на два уровня", SOURCE.lower())
 
