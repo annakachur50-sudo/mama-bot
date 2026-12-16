@@ -27,6 +27,11 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertIn("google-genai==2.33.0", requirements)
         self.assertNotIn("google-genai>=", requirements)
 
+    def test_gemini_clients_use_proxyapi_unified_host_and_google_api_version(self):
+        self.assertEqual(self.source.count('base_url="https://api.proxyapi.ru"'), 2)
+        self.assertEqual(self.source.count('api_version="v1beta"'), 2)
+        self.assertNotIn('https://api.proxyapi.ru/google', self.source)
+
     def test_kids_generation_uses_cancellable_async_sdk_and_disables_afc(self):
         source, node = self.function_source("generate_kids_activity_async")
         self.assertIn("await client.aio.models.generate_content", source)
