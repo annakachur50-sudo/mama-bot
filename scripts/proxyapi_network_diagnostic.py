@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Non-billing connectivity probe for Render -> ProxyAPI.
 
-Checks DNS, TCP/443, TLS and a minimal unauthenticated HTTP HEAD to /google.
+Checks DNS, TCP/443, TLS and a minimal unauthenticated HTTP HEAD to /v1beta/models.
 It never sends an API key and never calls model/generation endpoints.
 Run from the Render service shell: python scripts/proxyapi_network_diagnostic.py
 """
@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 HOST = "api.proxyapi.ru"
 PORT = 443
-HEAD_PATH = "/google"
+HEAD_PATH = "/v1beta/models"
 
 
 def ms(seconds: float) -> float:
@@ -96,7 +96,7 @@ def probe_once(connect_timeout: float, http_timeout: float) -> dict:
                         "ok": status_line.startswith("HTTP/"),
                         "elapsed_ms": ms(time.monotonic() - http_started),
                         "status_line": status_line or None,
-                        "note": "HEAD /google only; no API key and no generation request",
+                        "note": "HEAD /v1beta/models only; no API key and no generation request",
                     }
                 except Exception as exc:
                     result["http_head"] = {
