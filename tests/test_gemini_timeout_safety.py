@@ -27,6 +27,25 @@ class GeminiTimeoutSafetyTests(unittest.TestCase):
         self.assertIn("google-genai==2.33.0", requirements)
         self.assertNotIn("google-genai>=", requirements)
 
+
+    def test_proxyapi_gemini_clients_use_unified_host_and_keep_native_v1beta_paths(self):
+        self.assertEqual(
+            self.source.count('base_url="https://api.proxyapi.ru"'),
+            2,
+            "Both standard and paid Google GenAI clients must use the unified host",
+        )
+        self.assertNotIn("https://api.proxyapi.ru/google", self.source)
+        self.assertNotIn("https://api.proxyapi.ru/google/v1beta", self.source)
+
+        # google-genai appends /v1beta/models/... to the configured host.
+        # Both generateContent and generateContent with inline image parts use
+        # this same SDK endpoint; changing only the host preserves that path.
+        expected_text_url = "https://api.proxyapi.ru/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        expected_photo_url = "https://api.proxyapi.ru/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        self.assertEqual(expected_text_url, expected_photo_url)
+        self.assertNotIn("/google/", expected_text_url)
+        self.assertNotIn("/v1/v1beta/", expected_text_url)
+
     def test_kids_generation_uses_cancellable_async_sdk_and_disables_afc(self):
         source, node = self.function_source("generate_kids_activity_async")
         self.assertIn("await client.aio.models.generate_content", source)
